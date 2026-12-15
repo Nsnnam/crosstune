@@ -1305,7 +1305,7 @@ export function CrossTuneApp() {
                         }
                         className="px-2.5 py-1 rounded-lg bg-[#19191b] border border-[#ededed14] text-[12px] text-[#ededed] outline-none cursor-pointer"
                       >
-                        <option value="youtube">YouTube Trending</option>
+                        <option value="youtube">YouTube Music</option>
                         <option value="audius">Audius Trending</option>
                         <option value="mixed">Kết hợp YouTube + Audius</option>
                       </select>

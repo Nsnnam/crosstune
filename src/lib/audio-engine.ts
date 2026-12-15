@@ -194,9 +194,9 @@ export async function searchYouTubeTracks(query: string, limit = 16): Promise<Tr
           album: "YouTube Search",
           duration: durationSec,
           time: formatDuration(durationSec),
-          cover: item.thumbnail || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+          cover: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
           youtubeId: ytId,
-          permalinkUrl: `https://www.youtube.com/watch?v=${ytId}`,
+          permalinkUrl: `https://music.youtube.com/watch?v=${ytId}`,
         } as Track;
       })
       .filter((t): t is Track => t !== null)
@@ -212,30 +212,41 @@ export async function searchYouTubeTracks(query: string, limit = 16): Promise<Tr
   }
 }
 
-export async function fetchYouTubeTrending(region = "VN", limit = 12): Promise<Track[]> {
+const YT_MUSIC_TRENDING_QUERIES: Record<string, string> = {
+  VN: "nhac tre vpop thinh hanh viet nam official audio",
+  US: "top pop hits billboard hot 100 official audio",
+  KR: "kpop top trending hits official audio",
+  JP: "jpop top trending hits official audio",
+  GB: "uk top 40 pop hits official audio",
+};
+
+export async function fetchYouTubeTrending(region = "VN", limit = 8): Promise<Track[]> {
   try {
+    const q = YT_MUSIC_TRENDING_QUERIES[region] || YT_MUSIC_TRENDING_QUERIES.VN;
     const res = await fetch(
-      `https://api.piped.private.coffee/trending?region=${encodeURIComponent(region)}`
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(q)}&filter=music_songs`
     );
     if (!res.ok) return [];
-    const items = (await res.json()) as PipedSearchItem[];
-    return (items || [])
+    const data = (await res.json()) as { items?: PipedSearchItem[] };
+    return (data.items || [])
       .map((item) => {
         const ytId = extractIdFromPipedUrl(item.url);
         if (!ytId || !item.title) return null;
-        const durationSec = item.duration && item.duration > 0 ? item.duration : 210;
+        const durationSec = item.duration || 0;
+        // Keep only single music tracks (1.5m - 10m), exclude multi-hour mixes/streams
+        if (durationSec < 90 || durationSec > 600) return null;
         return {
           id: `yt_${ytId}`,
           rawId: ytId,
           title: item.title,
-          artist: item.uploaderName || "YouTube Trending",
+          artist: item.uploaderName || "YouTube Music",
           platform: "youtube" as Platform,
-          album: `YouTube Trending · ${region}`,
+          album: `YouTube Music · ${region}`,
           duration: durationSec,
           time: formatDuration(durationSec),
-          cover: item.thumbnail || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+          cover: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
           youtubeId: ytId,
-          permalinkUrl: `https://www.youtube.com/watch?v=${ytId}`,
+          permalinkUrl: `https://music.youtube.com/watch?v=${ytId}`,
         } as Track;
       })
       .filter((t): t is Track => t !== null)
