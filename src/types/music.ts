@@ -5,11 +5,14 @@ export type NavTab = "home" | "explore" | "search" | "library" | "liked" | "sett
 export type RepeatMode = "off" | "all" | "one";
 
 export type BackgroundPreset =
+  | "christmas"
   | "graphite"
+  | "midnight"
   | "warm-studio"
   | "emerald-forest"
   | "purple-sunset"
-  | "cover-ambient";
+  | "cover-ambient"
+  | "custom";
 
 export interface Track {
   id: string;

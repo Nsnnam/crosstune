@@ -20,6 +20,9 @@ import {
   Link2,
   Loader2,
   Trash2,
+  Pencil,
+  Snowflake,
+  Upload,
 } from "lucide-react";
 import catalogData from "@/data/catalog.json";
 import type {
@@ -43,6 +46,7 @@ import {
   fetchLyricsForTrack,
   parseImportedUrl,
   resolveTrackPreviewUrl,
+  searchAudiusTracks,
   searchItunesTracks,
 } from "@/lib/audio-engine";
 import { Sidebar } from "./Sidebar";
@@ -52,6 +56,8 @@ import { LyricsMvModal } from "./LyricsMvModal";
 import { QueueDrawer } from "./QueueDrawer";
 import { ImportModal } from "./ImportModal";
 import { NsnInfoModal } from "./NsnInfoModal";
+import { TrackInfoModal } from "./TrackInfoModal";
+import { ChristmasGarland, SnowfallOverlay } from "./ChristmasDecor";
 import { CrossTuneLogo, EqPlayingBars, PlatformBadge } from "./icons";
 
 declare global {
@@ -96,9 +102,18 @@ const unifiedTracks = catalogData.unifiedTracks as Track[];
 const initialQueue = catalogData.initialQueue as Track[];
 
 const BG_THEMES: Record<BackgroundPreset, { label: string; style: string }> = {
+  christmas: {
+    label: "Giáng sinh Noel 🎄",
+    style:
+      "radial-gradient(circle at 18% 0%, rgba(22,101,52,0.28), transparent 45%), radial-gradient(circle at 85% 15%, rgba(185,28,28,0.22), transparent 45%), #121314",
+  },
   graphite: {
     label: "Graphite mặc định",
     style: "radial-gradient(circle at 20% 0%, rgba(229,136,75,0.08), transparent 45%), #141415",
+  },
+  midnight: {
+    label: "Đêm xanh Midnight",
+    style: "radial-gradient(circle at 50% 0%, rgba(30,64,175,0.22), transparent 50%), #0d111a",
   },
   "warm-studio": {
     label: "Đèn phòng thu ấm",
@@ -115,6 +130,10 @@ const BG_THEMES: Record<BackgroundPreset, { label: string; style: string }> = {
   "cover-ambient": {
     label: "Theo màu bìa bài hát",
     style: "radial-gradient(circle at 50% 0%, rgba(229,136,75,0.20), transparent 55%), #121214",
+  },
+  custom: {
+    label: "Ảnh nền tùy chọn",
+    style: "#141415",
   },
 };
 
@@ -155,7 +174,10 @@ export function CrossTuneApp() {
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [userPlaylists, setUserPlaylists] = useState<UserPlaylist[]>([]);
   const [lang, setLang] = useState<"vi" | "en">("vi");
-  const [bgPreset, setBgPreset] = useState<BackgroundPreset>("graphite");
+  const [christmasMode, setChristmasMode] = useState(true);
+  const [bgPreset, setBgPreset] = useState<BackgroundPreset>("christmas");
+  const [customBgUrl, setCustomBgUrl] = useState("");
+  const [bgUrlInput, setBgUrlInput] = useState("");
   const [mixupSeconds, setMixupSeconds] = useState(4);
   const [eqState, setEqState] = useState<EqState>({
     enabled: true,
@@ -169,6 +191,7 @@ export function CrossTuneApp() {
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [inspectedTrack, setInspectedTrack] = useState<Track | null>(null);
   const [nsnModal, setNsnModal] = useState<{ open: boolean; tab: "about" | "coffee" | "changelog" }>({
     open: false,
     tab: "about",
@@ -208,6 +231,13 @@ export function CrossTuneApp() {
         if (savedEq) setEqState(JSON.parse(savedEq));
         const savedBg = localStorage.getItem("nsn-crosstune-bg") as BackgroundPreset | null;
         if (savedBg && BG_THEMES[savedBg]) setBgPreset(savedBg);
+        const savedXmas = localStorage.getItem("nsn-crosstune-christmas");
+        if (savedXmas !== null) setChristmasMode(savedXmas === "true");
+        const savedCustomBg = localStorage.getItem("nsn-crosstune-custom-bg");
+        if (savedCustomBg) {
+          setCustomBgUrl(savedCustomBg);
+          setBgUrlInput(savedCustomBg);
+        }
         const savedLang = localStorage.getItem("nsn-crosstune-lang");
         if (savedLang === "en" || savedLang === "vi") setLang(savedLang);
         const savedMix = localStorage.getItem("nsn-crosstune-mixup");
@@ -228,13 +258,15 @@ export function CrossTuneApp() {
       localStorage.setItem("nsn-crosstune-history", JSON.stringify(history.slice(0, 30)));
       localStorage.setItem("nsn-crosstune-eq", JSON.stringify(eqState));
       localStorage.setItem("nsn-crosstune-bg", bgPreset);
+      localStorage.setItem("nsn-crosstune-christmas", String(christmasMode));
+      localStorage.setItem("nsn-crosstune-custom-bg", customBgUrl);
       localStorage.setItem("nsn-crosstune-lang", lang);
       localStorage.setItem("nsn-crosstune-mixup", String(mixupSeconds));
       localStorage.setItem("nsn-crosstune-volume", String(volume));
     } catch {
       // ignore
     }
-  }, [likedTracks, userPlaylists, history, eqState, bgPreset, lang, mixupSeconds, volume]);
+  }, [likedTracks, userPlaylists, history, eqState, bgPreset, christmasMode, customBgUrl, lang, mixupSeconds, volume]);
 
   // Apply Web Audio API 10-band EQ when available
   const setupAudioEq = useCallback(() => {
@@ -562,10 +594,13 @@ export function CrossTuneApp() {
           t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
           t.artist.toLowerCase().includes(trimmed.toLowerCase())
       );
-      const remote = await searchItunesTracks(trimmed, 20);
-      const merged = [...localMatches];
+      const [audius, itunes] = await Promise.all([
+        searchAudiusTracks(trimmed, 15),
+        searchItunesTracks(trimmed, 12),
+      ]);
+      const merged = [...localMatches, ...audius];
       const seen = new Set(merged.map((m) => `${m.title.toLowerCase()}-${m.artist.toLowerCase()}`));
-      for (const r of remote) {
+      for (const r of itunes) {
         const key = `${r.title.toLowerCase()}-${r.artist.toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
@@ -666,7 +701,24 @@ export function CrossTuneApp() {
     [userPlaylists, selectedUserPlaylistId]
   );
 
-  const renderTrackRow = (track: Track, idx: number) => {
+  const handleSaveTrack = (updated: Track) => {
+    const patch = (t: Track) => (t.id === updated.id ? updated : t);
+    if (currentTrack?.id === updated.id) setCurrentTrack(updated);
+    setQueue((prev) => prev.map(patch));
+    setLikedTracks((prev) => prev.map(patch));
+    setHistory((prev) => prev.map(patch));
+    setSearchResults((prev) => prev.map(patch));
+    setUserPlaylists((prev) =>
+      prev.map((pl) => ({ ...pl, tracks: pl.tracks.map(patch) }))
+    );
+    showToast(`Đã cập nhật thông tin "${updated.title}"`);
+  };
+
+  const renderTrackRow = (
+    track: Track,
+    idx: number,
+    onRemoveFromList?: (trackId: string) => void
+  ) => {
     const isCurrent = currentTrack?.id === track.id;
     const liked = isTrackLiked(track.id);
     return (
@@ -731,6 +783,22 @@ export function CrossTuneApp() {
           >
             <Plus className="w-4 h-4" />
           </button>
+          <button
+            onClick={() => setInspectedTrack(track)}
+            className="p-1.5 rounded-lg text-[#85858b] hover:text-[#e5884b] cursor-pointer"
+            title="Kiểm tra / Sửa thông tin & link nhạc"
+          >
+            <Info className="w-4 h-4" />
+          </button>
+          {onRemoveFromList && (
+            <button
+              onClick={() => onRemoveFromList(track.id)}
+              className="p-1.5 rounded-lg text-[#85858b] hover:text-[#ff5555] cursor-pointer"
+              title="Xóa bài khỏi danh sách"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
         <div className="text-[12px] font-mono text-[#85858b] w-11 text-right">{track.time}</div>
       </div>
@@ -739,9 +807,18 @@ export function CrossTuneApp() {
 
   return (
     <div
-      className="h-screen w-screen flex flex-col overflow-hidden text-[#ededed]"
-      style={{ background: BG_THEMES[bgPreset].style }}
+      className="h-screen w-screen flex flex-col overflow-hidden text-[#ededed] relative"
+      style={
+        bgPreset === "custom" && customBgUrl
+          ? {
+              backgroundImage: `linear-gradient(rgba(15,15,16,0.72), rgba(15,15,16,0.82)), url(${customBgUrl})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : { background: BG_THEMES[bgPreset].style }
+      }
     >
+      {christmasMode && <SnowfallOverlay />}
       {/* Hidden Audio & YouTube Engine */}
       <audio
         ref={audioRef}
@@ -844,6 +921,8 @@ export function CrossTuneApp() {
             </div>
           </header>
 
+          {christmasMode && <ChristmasGarland />}
+
           {/* Scrollable Content Area */}
           <div className="flex-1 overflow-y-auto px-4 md:px-7 py-5 space-y-8">
             {/* Collection Detail View */}
@@ -912,10 +991,28 @@ export function CrossTuneApp() {
                     )}
                     <button
                       onClick={() => {
+                        const newName = window.prompt("Đổi tên playlist:", activeUserPlaylist.name);
+                        if (newName?.trim()) {
+                          setUserPlaylists((prev) =>
+                            prev.map((p) =>
+                              p.id === activeUserPlaylist.id ? { ...p, name: newName.trim() } : p
+                            )
+                          );
+                          showToast(`Đã đổi tên thành "${newName.trim()}"`);
+                        }
+                      }}
+                      className="p-2 rounded-xl bg-[#19191b] text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#232325] cursor-pointer"
+                      title="Đổi tên playlist"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => {
                         setUserPlaylists((prev) =>
                           prev.filter((p) => p.id !== activeUserPlaylist.id)
                         );
                         setSelectedUserPlaylistId(null);
+                        showToast(`Đã xóa playlist "${activeUserPlaylist.name}"`);
                       }}
                       className="p-2 rounded-xl bg-[#19191b] text-[#ff5555] hover:bg-[#232325] cursor-pointer"
                       title="Xóa playlist"
@@ -930,7 +1027,18 @@ export function CrossTuneApp() {
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    {activeUserPlaylist.tracks.map((t, i) => renderTrackRow(t, i))}
+                    {activeUserPlaylist.tracks.map((t, i) =>
+                      renderTrackRow(t, i, (trackId) => {
+                        setUserPlaylists((prev) =>
+                          prev.map((p) =>
+                            p.id === activeUserPlaylist.id
+                              ? { ...p, tracks: p.tracks.filter((x) => x.id !== trackId) }
+                              : p
+                          )
+                        );
+                        showToast("Đã xóa bài hát khỏi playlist");
+                      })
+                    )}
                   </div>
                 )}
               </div>
@@ -1244,7 +1352,44 @@ export function CrossTuneApp() {
                 <h1 className="text-2xl font-extrabold text-[#ededed]">Cài đặt CrossTune</h1>
 
                 <div className="rounded-2xl bg-[#19191b] border border-[#ededed14] p-5 space-y-4">
-                  <h2 className="text-[14px] font-bold text-[#ededed]">Giao diện & Hình nền</h2>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Snowflake className="w-4 h-4 text-[#e5884b]" />
+                      <div>
+                        <div className="text-[13.5px] font-bold text-[#ededed]">
+                          Chế độ Giáng Sinh
+                        </div>
+                        <div className="text-[11.5px] text-[#85858b]">
+                          Dây đèn thông Noel, tuyết rơi & thanh seekbar ông già Noel cưỡi tuần lộc
+                        </div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={christmasMode}
+                      onChange={(e) => setChristmasMode(e.target.checked)}
+                      className="accent-[#ef4444] w-4 h-4 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#19191b] border border-[#ededed14] p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[14px] font-bold text-[#ededed]">Hình nền & Giao diện</h2>
+                    {bgPreset !== "christmas" && (
+                      <button
+                        onClick={() => {
+                          setBgPreset("christmas");
+                          setCustomBgUrl("");
+                          setBgUrlInput("");
+                          showToast("Đã đặt lại giao diện mặc định");
+                        }}
+                        className="text-[11.5px] text-[#e5884b] hover:underline cursor-pointer"
+                      >
+                        Đặt lại mặc định
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {(Object.keys(BG_THEMES) as BackgroundPreset[]).map((key) => (
                       <button
@@ -1259,6 +1404,63 @@ export function CrossTuneApp() {
                         {BG_THEMES[key].label}
                       </button>
                     ))}
+                  </div>
+
+                  {/* Custom Background URL / Upload / Delete */}
+                  <div className="pt-2 border-t border-[#ededed14] flex flex-wrap items-center gap-2">
+                    <label className="px-3 py-2 rounded-xl bg-[#ededed] text-[#0f0f10] text-[12px] font-bold flex items-center gap-1.5 cursor-pointer hover:bg-white">
+                      <Upload className="w-3.5 h-3.5" />
+                      Tải ảnh lên
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === "string") {
+                              setCustomBgUrl(reader.result);
+                              setBgPreset("custom");
+                              showToast("Đã áp dụng ảnh nền tùy chọn");
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={bgUrlInput}
+                      onChange={(e) => setBgUrlInput(e.target.value)}
+                      placeholder="Dán URL ảnh (https://...)"
+                      className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-[#0f0f10] border border-[#ededed14] focus:border-[#e5884b] outline-none text-[12.5px] text-[#ededed] placeholder:text-[#85858b]"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!bgUrlInput.trim()) return;
+                        setCustomBgUrl(bgUrlInput.trim());
+                        setBgPreset("custom");
+                        showToast("Đã áp dụng URL ảnh nền");
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#232325] hover:bg-[#2a2a2d] text-[12px] font-semibold text-[#ededed] cursor-pointer"
+                    >
+                      Áp dụng
+                    </button>
+                    {customBgUrl && (
+                      <button
+                        onClick={() => {
+                          setCustomBgUrl("");
+                          setBgUrlInput("");
+                          setBgPreset("christmas");
+                          showToast("Đã xóa ảnh nền tùy chọn");
+                        }}
+                        className="px-3 py-2 rounded-xl bg-[#ff5555]/15 text-[#ff5555] hover:bg-[#ff5555]/25 text-[12px] font-semibold cursor-pointer"
+                      >
+                        Xóa ảnh
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1322,6 +1524,7 @@ export function CrossTuneApp() {
         repeat={repeat}
         isLiked={isTrackLiked(currentTrack?.id)}
         eqEnabled={eqState.enabled}
+        christmasMode={christmasMode}
         onTogglePlay={togglePlay}
         onPrev={handlePrev}
         onNext={handleNext}
@@ -1339,6 +1542,7 @@ export function CrossTuneApp() {
         onOpenEq={() => setEqOpen(true)}
         onOpenQueue={() => setQueueOpen(true)}
         onOpenLyricsMv={() => setLyricsOpen(true)}
+        onOpenTrackInfo={() => currentTrack && setInspectedTrack(currentTrack)}
       />
 
       {/* Mobile Bottom Nav */}
@@ -1425,6 +1629,13 @@ export function CrossTuneApp() {
         open={nsnModal.open}
         onClose={() => setNsnModal((prev) => ({ ...prev, open: false }))}
         initialTab={nsnModal.tab}
+      />
+
+      <TrackInfoModal
+        key={inspectedTrack?.id || "none"}
+        track={inspectedTrack}
+        onClose={() => setInspectedTrack(null)}
+        onSaveTrack={handleSaveTrack}
       />
 
       {/* Toast Notification */}

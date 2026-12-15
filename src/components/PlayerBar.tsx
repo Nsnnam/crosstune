@@ -16,10 +16,12 @@ import {
   ListMusic,
   Maximize2,
   Loader2,
+  Info,
 } from "lucide-react";
 import type { RepeatMode, Track } from "@/types/music";
 import { formatDuration } from "@/lib/audio-engine";
 import { PlatformBadge } from "./icons";
+import { SantaSleighThumb } from "./ChristmasDecor";
 
 interface PlayerBarProps {
   currentTrack: Track | null;
@@ -33,6 +35,7 @@ interface PlayerBarProps {
   repeat: RepeatMode;
   isLiked: boolean;
   eqEnabled: boolean;
+  christmasMode?: boolean;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -45,6 +48,7 @@ interface PlayerBarProps {
   onOpenEq: () => void;
   onOpenQueue: () => void;
   onOpenLyricsMv: () => void;
+  onOpenTrackInfo: () => void;
 }
 
 export function PlayerBar({
@@ -59,6 +63,7 @@ export function PlayerBar({
   repeat,
   isLiked,
   eqEnabled,
+  christmasMode = true,
   onTogglePlay,
   onPrev,
   onNext,
@@ -71,6 +76,7 @@ export function PlayerBar({
   onOpenEq,
   onOpenQueue,
   onOpenLyricsMv,
+  onOpenTrackInfo,
 }: PlayerBarProps) {
   const safeDuration = duration > 0 ? duration : currentTrack?.duration || 210;
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
@@ -119,6 +125,13 @@ export function PlayerBar({
               title={isLiked ? "Bỏ thích" : "Thích bài hát"}
             >
               <Heart className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} />
+            </button>
+            <button
+              onClick={onOpenTrackInfo}
+              className="p-1.5 rounded-lg text-[#85858b] hover:text-[#ededed] transition-colors cursor-pointer shrink-0 hidden sm:inline-flex"
+              title="Kiểm tra thông tin & link bài hát"
+            >
+              <Info className="w-4 h-4" />
             </button>
           </>
         ) : (
@@ -182,11 +195,19 @@ export function PlayerBar({
         </div>
 
         {/* Seek bar */}
-        <div className="w-full flex items-center gap-2 mt-1.5">
+        <div className="w-full flex items-center gap-2 mt-2">
           <span className="text-[10.5px] font-mono text-[#85858b] w-10 text-right">
             {formatDuration(currentTime)}
           </span>
-          <div className="relative flex-1 flex items-center">
+          <div className="relative flex-1 flex items-center h-6">
+            {christmasMode && (
+              <div
+                className="absolute -top-3.5 -translate-x-1/2 pointer-events-none z-10 transition-[left] duration-150"
+                style={{ left: `${progressPct}%` }}
+              >
+                <SantaSleighThumb className="w-10 h-6 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]" />
+              </div>
+            )}
             <input
               type="range"
               min={0}
@@ -196,7 +217,9 @@ export function PlayerBar({
               onChange={(e) => onSeek(Number(e.target.value))}
               className="ct-slider w-full"
               style={{
-                background: `linear-gradient(to right, #e5884b ${progressPct}%, rgba(255,255,255,0.12) ${progressPct}%)`,
+                background: `linear-gradient(to right, ${
+                  christmasMode ? "#ef4444" : "#e5884b"
+                } ${progressPct}%, rgba(255,255,255,0.12) ${progressPct}%)`,
                 borderRadius: "9999px",
                 height: "4px",
               }}

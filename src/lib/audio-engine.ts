@@ -138,6 +138,48 @@ interface ItunesResult {
   primaryGenreName?: string;
 }
 
+interface AudiusTrack {
+  id: string;
+  title: string;
+  duration?: number;
+  genre?: string;
+  permalink?: string;
+  artwork?: { "480x480"?: string; "150x150"?: string };
+  user?: { name?: string };
+}
+
+export async function searchAudiusTracks(query: string, limit = 15): Promise<Track[]> {
+  if (!query.trim()) return [];
+  try {
+    const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=crosstune`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = (await res.json()) as { data?: AudiusTrack[] };
+    return (data.data || []).slice(0, limit).map((item) => {
+      const durationSec = Math.round(item.duration || 210);
+      return {
+        id: `au_${item.id}`,
+        rawId: item.id,
+        title: item.title,
+        artist: item.user?.name || "Audius Artist",
+        platform: "soundcloud" as Platform,
+        album: item.genre || "Full Stream",
+        duration: durationSec,
+        time: formatDuration(durationSec),
+        cover:
+          item.artwork?.["480x480"] ||
+          item.artwork?.["150x150"] ||
+          "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80",
+        category: item.genre || "Music",
+        streamUrl: `https://api.audius.co/v1/tracks/${item.id}/stream?app_name=crosstune`,
+        permalinkUrl: item.permalink ? `https://audius.co${item.permalink}` : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function searchItunesTracks(query: string, limit = 20): Promise<Track[]> {
   if (!query.trim()) return [];
   const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${limit}&country=VN`;

@@ -74,6 +74,18 @@ body {
   }
 }
 
+@keyframes snowFall {
+  0% {
+    transform: translateY(-20px) translateX(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(50vh) translateX(18px) rotate(180deg);
+  }
+  100% {
+    transform: translateY(105vh) translateX(-12px) rotate(360deg);
+  }
+}
+
 .animate-vinyl {
   animation: vinylSpin 14s linear infinite;
 }
