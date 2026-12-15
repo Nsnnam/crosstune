@@ -532,9 +532,18 @@ export function CrossTuneApp() {
     [isMuted, volume]
   );
 
-  // Play a specific track
+  // Play a specific track (with optional contextList so Next/Prev stays inside the current list!)
   const playTrack = useCallback(
-    async (track: Track) => {
+    async (track: Track, contextList?: Track[]) => {
+      if (contextList && contextList.length > 0) {
+        const idx = contextList.findIndex((t) => t.id === track.id);
+        if (idx !== -1) {
+          const nextQueue = [...contextList.slice(idx + 1), ...contextList.slice(0, idx)];
+          setQueue(nextQueue);
+        } else {
+          setQueue(contextList.filter((t) => t.id !== track.id));
+        }
+      }
       setCurrentTrack(track);
       setCurrentTime(0);
       setDuration(track.duration || 210);
@@ -937,7 +946,8 @@ export function CrossTuneApp() {
   const renderTrackRow = (
     track: Track,
     idx: number,
-    onRemoveFromList?: (trackId: string) => void
+    onRemoveFromList?: (trackId: string) => void,
+    contextList?: Track[]
   ) => {
     const isCurrent = currentTrack?.id === track.id;
     const liked = isTrackLiked(track.id);
@@ -952,7 +962,7 @@ export function CrossTuneApp() {
           {isCurrent && isPlaying ? <EqPlayingBars active /> : idx + 1}
         </div>
         <button
-          onClick={() => playTrack(track)}
+          onClick={() => playTrack(track, contextList)}
           className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 cursor-pointer"
         >
           <img src={track.cover} alt={track.title} className="w-full h-full object-cover" />
@@ -961,7 +971,7 @@ export function CrossTuneApp() {
           </div>
         </button>
         <button
-          onClick={() => playTrack(track)}
+          onClick={() => playTrack(track, contextList)}
           className="min-w-0 flex-1 text-left cursor-pointer"
         >
           <div
@@ -1196,7 +1206,9 @@ export function CrossTuneApp() {
                   </div>
                 </div>
                 <div className="space-y-1">
-                  {activeCollection.tracks.map((t, i) => renderTrackRow(t, i))}
+                  {activeCollection.tracks.map((t, i) =>
+                    renderTrackRow(t, i, undefined, activeCollection.tracks)
+                  )}
                 </div>
               </div>
             ) : activeUserPlaylist ? (
@@ -1262,16 +1274,21 @@ export function CrossTuneApp() {
                 ) : (
                   <div className="space-y-1">
                     {activeUserPlaylist.tracks.map((t, i) =>
-                      renderTrackRow(t, i, (trackId) => {
-                        setUserPlaylists((prev) =>
-                          prev.map((p) =>
-                            p.id === activeUserPlaylist.id
-                              ? { ...p, tracks: p.tracks.filter((x) => x.id !== trackId) }
-                              : p
-                          )
-                        );
-                        showToast("Đã xóa bài hát khỏi playlist");
-                      })
+                      renderTrackRow(
+                        t,
+                        i,
+                        (trackId) => {
+                          setUserPlaylists((prev) =>
+                            prev.map((p) =>
+                              p.id === activeUserPlaylist.id
+                                ? { ...p, tracks: p.tracks.filter((x) => x.id !== trackId) }
+                                : p
+                            )
+                          );
+                          showToast("Đã xóa bài hát khỏi playlist");
+                        },
+                        activeUserPlaylist.tracks
+                      )
                     )}
                   </div>
                 )}
@@ -1419,7 +1436,7 @@ export function CrossTuneApp() {
                         >
                           <div className="relative aspect-square rounded-xl overflow-hidden mb-2.5 w-full">
                             <button
-                              onClick={() => playTrack(t)}
+                              onClick={() => playTrack(t, liveTrending)}
                               className="w-full h-full block cursor-pointer"
                             >
                               <img
@@ -1430,7 +1447,7 @@ export function CrossTuneApp() {
                             </button>
                             {/* Play button top-right */}
                             <button
-                              onClick={() => playTrack(t)}
+                              onClick={() => playTrack(t, liveTrending)}
                               className="absolute top-2 right-2 w-8 h-8 rounded-full bg-[#e5884b] text-[#0f0f10] flex items-center justify-center shadow-lg cursor-pointer transition-transform hover:scale-105"
                               title={active && isPlaying ? "Tạm dừng" : "Phát ngay"}
                             >
@@ -1497,7 +1514,7 @@ export function CrossTuneApp() {
                             </div>
                           </div>
                           <button
-                            onClick={() => playTrack(t)}
+                            onClick={() => playTrack(t, liveTrending)}
                             className="text-left cursor-pointer"
                           >
                             <div className="text-[13px] md:text-[13.5px] font-bold text-[#ededed] truncate">
@@ -1592,7 +1609,9 @@ export function CrossTuneApp() {
                     </span>
                   </div>
                   <div className="space-y-1">
-                    {filteredTracks.map((t, i) => renderTrackRow(t, i))}
+                    {filteredTracks.map((t, i) =>
+                      renderTrackRow(t, i, undefined, filteredTracks)
+                    )}
                   </div>
                 </section>
               </>
@@ -1636,7 +1655,9 @@ export function CrossTuneApp() {
                 </div>
                 {searchResults.length > 0 ? (
                   <div className="space-y-1">
-                    {searchResults.map((t, i) => renderTrackRow(t, i))}
+                    {searchResults.map((t, i) =>
+                      renderTrackRow(t, i, undefined, searchResults)
+                    )}
                   </div>
                 ) : (
                   <div className="py-14 text-center space-y-3 text-[#85858b]">
@@ -1680,16 +1701,29 @@ export function CrossTuneApp() {
                 )}
 
                 <div className="space-y-2">
-                  <h2 className="text-[15px] font-bold text-[#ededed]">
-                    Đã thích ({likedTracks.length})
-                  </h2>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[15px] font-bold text-[#ededed]">
+                      Đã thích ({likedTracks.length})
+                    </h2>
+                    {likedTracks.length > 0 && (
+                      <button
+                        onClick={() => playTrack(likedTracks[0], likedTracks)}
+                        className="px-3.5 py-1.5 rounded-full bg-[#e5884b]/15 hover:bg-[#e5884b]/25 text-[#e5884b] border border-[#e5884b]/30 text-[12px] font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Phát tất cả
+                      </button>
+                    )}
+                  </div>
                   {likedTracks.length === 0 ? (
                     <p className="text-sm text-[#85858b] py-6">
                       Chưa có bài hát nào được thích. Nhấn biểu tượng ❤️ để lưu bài hát yêu thích!
                     </p>
                   ) : (
                     <div className="space-y-1">
-                      {likedTracks.map((t, i) => renderTrackRow(t, i))}
+                      {likedTracks.map((t, i) =>
+                        renderTrackRow(t, i, undefined, likedTracks)
+                      )}
                     </div>
                   )}
                 </div>
