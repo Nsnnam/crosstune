@@ -62,9 +62,9 @@ export function Sidebar({
 
   const platforms: { id: Platform | "all"; label: string; dot?: string }[] = [
     { id: "all", label: lang === "vi" ? "Tất cả" : "All" },
-    { id: "spotify", label: "Spotify", dot: "#1DB954" },
     { id: "youtube", label: "YouTube", dot: "#ff4444" },
-    { id: "soundcloud", label: "SoundCloud", dot: "#ff6600" },
+    { id: "audius", label: "Audius", dot: "#e879f9" },
+    { id: "direct", label: "Stream", dot: "#e5884b" },
   ];
 
   return (
@@ -83,7 +83,7 @@ export function Sidebar({
                 NSN
               </span>
             </div>
-            <div className="text-[11px] text-[#85858b]">Spotify · YT · SoundCloud</div>
+            <div className="text-[11px] text-[#85858b]">YouTube · Audius · Stream</div>
           </div>
         </button>
       </div>

@@ -53,57 +53,54 @@ export function extractYouTubeId(url: string): string | null {
   return null;
 }
 
+export function extractYouTubePlaylistId(url: string): string | null {
+  const m = url.trim().match(/[?&]list=([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : null;
+}
+
+export async function fetchYouTubeOEmbed(
+  url: string
+): Promise<{ title?: string; author_name?: string; thumbnail_url?: string } | null> {
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as {
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function parseImportedUrl(rawUrl: string): Track | null {
   const url = rawUrl.trim();
   if (!url) return null;
 
   const ytId = extractYouTubeId(url);
-  if (ytId) {
+  const ytListId = extractYouTubePlaylistId(url);
+
+  if (ytId || ytListId) {
     return {
-      id: `yt_${ytId}`,
-      rawId: ytId,
-      title: `YouTube Track (${ytId})`,
+      id: ytListId && !ytId ? `ytpl_${ytListId}` : `yt_${ytId}`,
+      rawId: ytId || ytListId || "",
+      title: ytListId && !ytId ? `YouTube Playlist (${ytListId})` : `YouTube Track (${ytId})`,
       artist: "YouTube",
       platform: "youtube",
-      album: "Imported URL",
+      album: ytListId ? "YouTube Playlist" : "YouTube",
       duration: 210,
       time: "03:30",
-      cover: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
-      youtubeId: ytId,
-      permalinkUrl: `https://www.youtube.com/watch?v=${ytId}`,
-    };
-  }
-
-  if (url.includes("soundcloud.com/")) {
-    const parts = url.split("soundcloud.com/")[1]?.split("/").filter(Boolean) || [];
-    const artist = parts[0] ? decodeURIComponent(parts[0]).replace(/-/g, " ") : "SoundCloud Artist";
-    const title = parts[1] ? decodeURIComponent(parts[1].split("?")[0]).replace(/-/g, " ") : "SoundCloud Track";
-    return {
-      id: `sc_${Date.now()}`,
-      rawId: String(Date.now()),
-      title,
-      artist,
-      platform: "soundcloud",
-      album: "SoundCloud",
-      duration: 210,
-      time: "03:30",
-      cover: "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=400&q=80",
-      permalinkUrl: url,
-    };
-  }
-
-  if (url.includes("open.spotify.com/")) {
-    return {
-      id: `sp_${Date.now()}`,
-      rawId: String(Date.now()),
-      title: "Spotify Imported Track",
-      artist: "Spotify",
-      platform: "spotify",
-      album: "Imported URL",
-      duration: 210,
-      time: "03:30",
-      cover: "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=400&q=80",
-      permalinkUrl: url,
+      cover: ytId
+        ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`
+        : "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=400&q=80",
+      youtubeId: ytId || undefined,
+      youtubePlaylistId: ytListId || undefined,
+      permalinkUrl: ytId
+        ? `https://www.youtube.com/watch?v=${ytId}${ytListId ? `&list=${ytListId}` : ""}`
+        : `https://www.youtube.com/playlist?list=${ytListId}`,
     };
   }
 
@@ -125,6 +122,18 @@ export function parseImportedUrl(rawUrl: string): Track | null {
   }
 
   return null;
+}
+
+export async function enrichImportedTrack(track: Track): Promise<Track> {
+  if (track.platform !== "youtube" || !track.permalinkUrl) return track;
+  const info = await fetchYouTubeOEmbed(track.permalinkUrl);
+  if (!info) return track;
+  return {
+    ...track,
+    title: info.title || track.title,
+    artist: info.author_name || track.artist,
+    cover: info.thumbnail_url || track.cover,
+  };
 }
 
 interface ItunesResult {
@@ -162,7 +171,7 @@ export async function searchAudiusTracks(query: string, limit = 15): Promise<Tra
         rawId: item.id,
         title: item.title,
         artist: item.user?.name || "Audius Artist",
-        platform: "soundcloud" as Platform,
+        platform: "audius" as Platform,
         album: item.genre || "Full Stream",
         duration: durationSec,
         time: formatDuration(durationSec),
@@ -198,7 +207,7 @@ export async function searchItunesTracks(query: string, limit = 20): Promise<Tra
         rawId: String(item.trackId),
         title: item.trackName,
         artist: item.artistName,
-        platform: "spotify" as Platform,
+        platform: "audius" as Platform,
         album: item.collectionName || "Single",
         duration: durationSec,
         time: formatDuration(durationSec),

@@ -47,17 +47,6 @@ export function CrossTuneLogo({ className = "w-9 h-9" }: { className?: string })
 }
 
 export function PlatformBadge({ platform }: { platform: Platform }) {
-  if (platform === "spotify") {
-    return (
-      <span
-        className="inline-flex items-center gap-1 rounded-full bg-[#1DB954]/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#1DB954] border border-[#1DB954]/25"
-        title="Spotify"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-[#1DB954]" />
-        Spotify
-      </span>
-    );
-  }
   if (platform === "youtube") {
     return (
       <span
@@ -69,14 +58,14 @@ export function PlatformBadge({ platform }: { platform: Platform }) {
       </span>
     );
   }
-  if (platform === "soundcloud") {
+  if (platform === "audius") {
     return (
       <span
-        className="inline-flex items-center gap-1 rounded-full bg-[#ff5500]/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#ff7733] border border-[#ff5500]/25"
-        title="SoundCloud"
+        className="inline-flex items-center gap-1 rounded-full bg-[#cc0fe0]/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#e879f9] border border-[#cc0fe0]/25"
+        title="Audius Full Stream"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-[#ff7733]" />
-        SoundCloud
+        <span className="h-1.5 w-1.5 rounded-full bg-[#e879f9]" />
+        Audius
       </span>
     );
   }

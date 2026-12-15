@@ -88,7 +88,7 @@ export function NsnInfoModal({ open, onClose, initialTab = "about" }: NsnInfoMod
             <div className="space-y-4 text-[13px] text-[#a1a1a6]">
               <p className="text-[#ededed] leading-relaxed">
                 <strong className="text-[#e5884b]">CrossTune</strong> là trình phát nhạc đa nền tảng
-                hiện đại (Spotify, YouTube & SoundCloud), tích hợp 10-Band AI Equalizer, Mixup chuyển
+                hiện đại (YouTube, Audius & Direct Stream), tích hợp 10-Band AI Equalizer, Mixup chuyển
                 bài mượt 0–20s, lời bài hát đồng bộ LRCLIB và giao diện phòng thu Obsidian Dark.
               </p>
               <div className="rounded-xl bg-[#0f0f10] border border-[#ededed14] p-3.5 space-y-2 text-[12px]">

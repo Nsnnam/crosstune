@@ -43,11 +43,12 @@ import {
   EQ_FREQUENCIES,
   EQ_PRESETS,
   detectAiEqPreset,
+  enrichImportedTrack,
   fetchLyricsForTrack,
+  fetchYouTubeOEmbed,
   parseImportedUrl,
   resolveTrackPreviewUrl,
   searchAudiusTracks,
-  searchItunesTracks,
 } from "@/lib/audio-engine";
 import { Sidebar } from "./Sidebar";
 import { PlayerBar } from "./PlayerBar";
@@ -84,6 +85,9 @@ declare global {
 
 interface YTPlayer {
   loadVideoById: (id: string) => void;
+  loadPlaylist: (opts: { list: string; listType: string; index?: number }) => void;
+  getPlaylist: () => string[] | null;
+  getVideoData: () => { video_id?: string; title?: string; author?: string } | undefined;
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (sec: number, allowSeekAhead?: boolean) => void;
@@ -341,24 +345,79 @@ export function CrossTuneApp() {
     };
   }, [currentTrack]);
 
-  // YouTube IFrame API loader
+  // Preload YouTube IFrame API on mount for instant playback
+  useEffect(() => {
+    if (typeof window === "undefined" || window.YT?.Player) return;
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      document.body.appendChild(s);
+    }
+  }, []);
+
+  // YouTube IFrame API loader & playlist handler
   const ensureYouTubePlayer = useCallback(
-    (videoId: string) => {
+    (track: Track) => {
+      const syncPlaylistQueue = async (player: YTPlayer) => {
+        const listIds = player.getPlaylist?.();
+        if (!listIds || listIds.length <= 1) return;
+        const upcomingIds = listIds.slice(1, 25);
+        const initialTracks: Track[] = upcomingIds.map((vid, idx) => ({
+          id: `yt_${vid}`,
+          rawId: vid,
+          title: `YouTube Track #${idx + 2} (${vid})`,
+          artist: "YouTube Playlist",
+          platform: "youtube",
+          album: track.title,
+          duration: 210,
+          time: "03:30",
+          cover: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          youtubeId: vid,
+          permalinkUrl: `https://www.youtube.com/watch?v=${vid}`,
+        }));
+        setQueue(initialTracks);
+        // Enrich first 10 tracks with real titles in background
+        const enriched = await Promise.all(
+          initialTracks.slice(0, 10).map(async (item) => {
+            const info = await fetchYouTubeOEmbed(item.permalinkUrl!);
+            return info
+              ? {
+                  ...item,
+                  title: info.title || item.title,
+                  artist: info.author_name || item.artist,
+                  cover: info.thumbnail_url || item.cover,
+                }
+              : item;
+          })
+        );
+        setQueue((prev) =>
+          prev.map((p) => enriched.find((e) => e.id === p.id) || p)
+        );
+      };
+
       const mount = () => {
         if (!window.YT?.Player || !ytContainerRef.current) return;
+        const loadTarget = (player: YTPlayer) => {
+          if (track.youtubePlaylistId && !track.youtubeId) {
+            player.loadPlaylist({ list: track.youtubePlaylistId, listType: "playlist", index: 0 });
+          } else if (track.youtubeId) {
+            player.loadVideoById(track.youtubeId);
+          }
+          player.setVolume(isMuted ? 0 : volume);
+        };
+
         if (ytPlayerRef.current) {
-          ytPlayerRef.current.loadVideoById(videoId);
-          ytPlayerRef.current.setVolume(isMuted ? 0 : volume);
+          loadTarget(ytPlayerRef.current);
           return;
         }
         ytPlayerRef.current = new window.YT.Player(ytContainerRef.current, {
           height: "1",
           width: "1",
-          videoId,
+          videoId: track.youtubeId || "",
           playerVars: { autoplay: 1, controls: 0, playsinline: 1 },
           events: {
             onReady: (e) => {
-              e.target.setVolume(isMuted ? 0 : volume);
+              loadTarget(e.target);
               e.target.playVideo();
               setIsPlaying(true);
               setIsBuffering(false);
@@ -369,6 +428,25 @@ export function CrossTuneApp() {
               if (e.data === PS.PLAYING) {
                 setIsPlaying(true);
                 setIsBuffering(false);
+                if (ytPlayerRef.current) {
+                  const vd = ytPlayerRef.current.getVideoData?.();
+                  if (vd?.title && vd?.video_id) {
+                    setCurrentTrack((prev) =>
+                      prev && (prev.youtubePlaylistId || prev.youtubeId === vd.video_id)
+                        ? {
+                            ...prev,
+                            title: vd.title || prev.title,
+                            artist: vd.author || prev.artist,
+                            youtubeId: vd.video_id,
+                            cover: `https://i.ytimg.com/vi/${vd.video_id}/hqdefault.jpg`,
+                          }
+                        : prev
+                    );
+                  }
+                  if (track.youtubePlaylistId) {
+                    syncPlaylistQueue(ytPlayerRef.current);
+                  }
+                }
               } else if (e.data === PS.PAUSED) {
                 setIsPlaying(false);
               }
@@ -404,7 +482,7 @@ export function CrossTuneApp() {
       if (audioRef.current) {
         audioRef.current.pause();
       }
-      if (ytPlayerRef.current && !track.youtubeId) {
+      if (ytPlayerRef.current && !track.youtubeId && !track.youtubePlaylistId) {
         try {
           ytPlayerRef.current.pauseVideo();
         } catch {
@@ -412,8 +490,8 @@ export function CrossTuneApp() {
         }
       }
 
-      if (track.youtubeId) {
-        ensureYouTubePlayer(track.youtubeId);
+      if (track.youtubeId || track.youtubePlaylistId) {
+        ensureYouTubePlayer(track);
         return;
       }
 
@@ -579,7 +657,10 @@ export function CrossTuneApp() {
     // Check if user pasted a URL directly
     const parsedUrl = parseImportedUrl(trimmed);
     if (parsedUrl) {
-      playTrack(parsedUrl);
+      setIsSearching(true);
+      const enriched = await enrichImportedTrack(parsedUrl);
+      setIsSearching(false);
+      playTrack(enriched);
       setSearchQuery("");
       return;
     }
@@ -594,19 +675,8 @@ export function CrossTuneApp() {
           t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
           t.artist.toLowerCase().includes(trimmed.toLowerCase())
       );
-      const [audius, itunes] = await Promise.all([
-        searchAudiusTracks(trimmed, 15),
-        searchItunesTracks(trimmed, 12),
-      ]);
+      const audius = await searchAudiusTracks(trimmed, 20);
       const merged = [...localMatches, ...audius];
-      const seen = new Set(merged.map((m) => `${m.title.toLowerCase()}-${m.artist.toLowerCase()}`));
-      for (const r of itunes) {
-        const key = `${r.title.toLowerCase()}-${r.artist.toLowerCase()}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(r);
-        }
-      }
       setSearchResults(merged);
     } catch {
       setSearchResults(
@@ -1072,7 +1142,7 @@ export function CrossTuneApp() {
                       Âm nhạc đa nền tảng · Không quảng cáo
                     </div>
                     <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-[#ededed]">
-                      Spotify · YouTube · SoundCloud
+                      YouTube · Audius · Direct Stream
                     </h1>
                     <p className="text-[13px] text-[#a1a1a6] leading-relaxed">
                       Nghe nhạc chất lượng cao với 10-Band AI Equalizer, chuyển bài mượt Mixup và lời

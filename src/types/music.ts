@@ -1,4 +1,4 @@
-export type Platform = "spotify" | "youtube" | "soundcloud" | "direct";
+export type Platform = "youtube" | "audius" | "direct";
 
 export type NavTab = "home" | "explore" | "search" | "library" | "liked" | "settings";
 
@@ -28,6 +28,7 @@ export interface Track {
   permalinkUrl?: string;
   previewUrl?: string;
   youtubeId?: string;
+  youtubePlaylistId?: string;
   streamUrl?: string;
 }
 
