@@ -389,27 +389,61 @@ interface LrclibItem {
   syncedLyrics?: string;
 }
 
+function cleanTrackTitleForLyrics(raw: string): string {
+  return raw
+    .replace(/\(.*?\)|\[.*?\]|\|.*$/g, "")
+    .replace(/\b(official|music video|mv|audio|lyrics?|live session|mashup|remix|cover|4k|hd)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanArtistForLyrics(raw: string): string {
+  return raw
+    .replace(/\s*-\s*Topic$/i, "")
+    .replace(/\b(official|vevo)\b/gi, "")
+    .split(/[,&]|feat\.|ft\./i)[0]
+    .trim();
+}
+
+function mapLrclibItem(best: LrclibItem): { synced: LyricLine[]; plain: string[] } {
+  const synced = best.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
+  const plain = best.plainLyrics
+    ? best.plainLyrics
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+    : [];
+  return { synced, plain };
+}
+
+export async function searchLyricsCandidates(query: string): Promise<LrclibItem[]> {
+  try {
+    if (!query.trim()) return [];
+    const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query.trim())}`);
+    if (!res.ok) return [];
+    return (await res.json()) as LrclibItem[];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchLyricsForTrack(
   track: Track
 ): Promise<{ synced: LyricLine[]; plain: string[] }> {
-  try {
-    const cleanTitle = track.title.replace(/\(.*?\)|\[.*?\]/g, "").trim();
-    const q = `${cleanTitle} ${track.artist}`;
-    const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-    if (!res.ok) return { synced: [], plain: [] };
-    const items = (await res.json()) as LrclibItem[];
-    if (!items.length) return { synced: [], plain: [] };
-    const withSynced = items.find((i) => i.syncedLyrics);
-    const best = withSynced || items[0];
-    const synced = best.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
-    const plain = best.plainLyrics
-      ? best.plainLyrics
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean)
-      : [];
-    return { synced, plain };
-  } catch {
-    return { synced: [], plain: [] };
+  const cleanTitle = cleanTrackTitleForLyrics(track.title);
+  const cleanArtist = cleanArtistForLyrics(track.artist);
+  const queries = [
+    `${cleanTitle} ${cleanArtist}`.trim(),
+    cleanTitle,
+    track.title.split("/")[0]?.trim() || "",
+  ].filter((q, i, arr) => q.length >= 2 && arr.indexOf(q) === i);
+
+  for (const q of queries) {
+    const items = await searchLyricsCandidates(q);
+    if (items.length > 0) {
+      const withSynced = items.find((i) => i.syncedLyrics);
+      return mapLrclibItem(withSynced || items[0]);
+    }
   }
+  return { synced: [], plain: [] };
 }

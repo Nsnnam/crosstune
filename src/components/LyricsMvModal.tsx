@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
-import { X, Play, Pause, SkipBack, SkipForward, Heart, Disc3, Mic2, Loader2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { X, Play, Pause, SkipBack, SkipForward, Heart, Disc3, Mic2, Loader2, Search } from "lucide-react";
 import type { LyricLine, Track } from "@/types/music";
-import { formatDuration } from "@/lib/audio-engine";
+import { formatDuration, parseLrc, searchLyricsCandidates } from "@/lib/audio-engine";
 import { PlatformBadge } from "./icons";
 
 interface LyricsMvModalProps {
@@ -22,6 +22,7 @@ interface LyricsMvModalProps {
   onNext: () => void;
   onSeek: (time: number) => void;
   onToggleLike: () => void;
+  onSelectCustomLyrics?: (synced: LyricLine[], plain: string[]) => void;
 }
 
 export function LyricsMvModal({
@@ -40,8 +41,14 @@ export function LyricsMvModal({
   onNext,
   onSeek,
   onToggleLike,
+  onSelectCustomLyrics,
 }: LyricsMvModalProps) {
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const [lyricQuery, setLyricQuery] = useState("");
+  const [searchingCustom, setSearchingCustom] = useState(false);
+  const [candidates, setCandidates] = useState<
+    { id: number; trackName: string; artistName: string; syncedLyrics?: string; plainLyrics?: string }[]
+  >([]);
 
   const activeIdx = React.useMemo(() => {
     if (!syncedLyrics.length) return -1;
@@ -169,46 +176,118 @@ export function LyricsMvModal({
           </div>
         </div>
 
-        {/* Right: Synced Lyrics */}
-        <div className="lg:col-span-7 h-full max-h-[58vh] lg:max-h-[70vh] overflow-y-auto px-2 sm:px-6 py-4 space-y-3">
-          {loadingLyrics ? (
-            <div className="h-full flex flex-col items-center justify-center text-[#a1a1a6] gap-3">
-              <Loader2 className="w-6 h-6 animate-spin text-[#e5884b]" />
-              <span className="text-sm">Đang tải lời bài hát đồng bộ từ LRCLIB...</span>
-            </div>
-          ) : syncedLyrics.length > 0 ? (
-            syncedLyrics.map((line, i) => {
-              const isActive = i === activeIdx;
-              return (
+        {/* Right: Synced Lyrics + Auto/Manual Lyrics Search */}
+        <div className="lg:col-span-7 h-full max-h-[62vh] lg:max-h-[74vh] flex flex-col">
+          {/* Manual/Auto Lyrics Search Bar */}
+          {onSelectCustomLyrics && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const q = lyricQuery.trim() || `${track.title} ${track.artist}`;
+                setSearchingCustom(true);
+                const res = await searchLyricsCandidates(q);
+                setCandidates(res.slice(0, 6));
+                setSearchingCustom(false);
+              }}
+              className="mb-3 flex items-center gap-2 px-2 sm:px-6"
+            >
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#85858b] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={lyricQuery}
+                  onChange={(e) => setLyricQuery(e.target.value)}
+                  placeholder="Tự tìm lời bài hát (VD: Tên bài + Ca sĩ)..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-full bg-white/10 border border-white/15 focus:border-[#e5884b] outline-none text-[12px] text-[#ededed] placeholder:text-white/50"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={searchingCustom}
+                className="px-3 py-1.5 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
+              >
+                {searchingCustom ? "Đang tìm..." : "Tìm lời"}
+              </button>
+            </form>
+          )}
+
+          {candidates.length > 0 && (
+            <div className="mx-2 sm:mx-6 mb-3 p-2.5 rounded-xl bg-black/60 border border-white/15 space-y-1 max-h-36 overflow-y-auto">
+              <div className="flex items-center justify-between text-[11px] text-[#a1a1a6] px-1">
+                <span>Chọn phiên bản lời bài hát ({candidates.length}):</span>
                 <button
-                  key={`${line.time}-${i}`}
-                  ref={isActive ? activeLineRef : undefined}
-                  onClick={() => onSeek(line.time)}
-                  className={`block w-full text-left text-lg sm:text-2xl font-bold leading-snug transition-all duration-300 cursor-pointer ${
-                    isActive
-                      ? "text-[#ededed] scale-[1.02] origin-left"
-                      : i < activeIdx
-                      ? "text-white/35 hover:text-white/70"
-                      : "text-white/50 hover:text-white/80"
-                  }`}
+                  type="button"
+                  onClick={() => setCandidates([])}
+                  className="text-[#e5884b] hover:underline cursor-pointer"
                 >
-                  {line.text}
+                  Đóng
                 </button>
-              );
-            })
-          ) : plainLyrics.length > 0 ? (
-            plainLyrics.map((line, i) => (
-              <p key={i} className="text-base sm:text-lg font-medium text-white/80 leading-relaxed">
-                {line}
-              </p>
-            ))
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center text-[#85858b] gap-2 text-center">
-              <Mic2 className="w-8 h-8 opacity-50" />
-              <p className="text-sm">Chưa tìm thấy lời bài hát cho ca khúc này.</p>
-              <p className="text-xs opacity-75">Hãy thưởng thức giai điệu cùng 10-Band AI EQ!</p>
+              </div>
+              {candidates.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    const synced = c.syncedLyrics ? parseLrc(c.syncedLyrics) : [];
+                    const plain = c.plainLyrics
+                      ? c.plainLyrics.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+                      : [];
+                    onSelectCustomLyrics?.(synced, plain);
+                    setCandidates([]);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-[12px] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="truncate text-[#ededed] font-medium">
+                    {c.trackName} — {c.artistName}
+                  </span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#e5884b]/20 text-[#e5884b] shrink-0">
+                    {c.syncedLyrics ? "Synced LRC" : "Plain"}
+                  </span>
+                </button>
+              ))}
             </div>
           )}
+
+          <div className="flex-1 overflow-y-auto px-2 sm:px-6 py-2 space-y-3">
+            {loadingLyrics ? (
+              <div className="h-full flex flex-col items-center justify-center text-[#a1a1a6] gap-3">
+                <Loader2 className="w-6 h-6 animate-spin text-[#e5884b]" />
+                <span className="text-sm">Đang tự động tìm lời bài hát từ LRCLIB...</span>
+              </div>
+            ) : syncedLyrics.length > 0 ? (
+              syncedLyrics.map((line, i) => {
+                const isActive = i === activeIdx;
+                return (
+                  <button
+                    key={`${line.time}-${i}`}
+                    ref={isActive ? activeLineRef : undefined}
+                    onClick={() => onSeek(line.time)}
+                    className={`block w-full text-left text-lg sm:text-2xl font-bold leading-snug transition-all duration-300 cursor-pointer ${
+                      isActive
+                        ? "text-[#ededed] scale-[1.02] origin-left"
+                        : i < activeIdx
+                        ? "text-white/35 hover:text-white/70"
+                        : "text-white/50 hover:text-white/80"
+                    }`}
+                  >
+                    {line.text}
+                  </button>
+                );
+              })
+            ) : plainLyrics.length > 0 ? (
+              plainLyrics.map((line, i) => (
+                <p key={i} className="text-base sm:text-lg font-medium text-white/80 leading-relaxed">
+                  {line}
+                </p>
+              ))
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center text-[#85858b] gap-2 text-center">
+                <Mic2 className="w-8 h-8 opacity-50" />
+                <p className="text-sm">Chưa tìm thấy lời bài hát tự động cho ca khúc này.</p>
+                <p className="text-xs opacity-75">Hãy thử nhập tên bài hát rút gọn vào ô tìm lời phía trên!</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

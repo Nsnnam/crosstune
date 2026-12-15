@@ -213,10 +213,14 @@ export function CrossTuneApp() {
     tab: "about",
   });
 
-  // Lyrics
+  // Lyrics & Local Cache
   const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
   const [plainLyrics, setPlainLyrics] = useState<string[]>([]);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [lyricsCache, setLyricsCache] = useState<
+    Record<string, { synced: LyricLine[]; plain: string[] }>
+  >({});
+  const hasHydratedRef = useRef(false);
 
   // Audio & YouTube refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -243,6 +247,12 @@ export function CrossTuneApp() {
         if (savedPl) setUserPlaylists(JSON.parse(savedPl));
         const savedHist = localStorage.getItem("nsn-crosstune-history");
         if (savedHist) setHistory(JSON.parse(savedHist));
+        const savedQueue = localStorage.getItem("nsn-crosstune-queue");
+        if (savedQueue) setQueue(JSON.parse(savedQueue));
+        const savedCurrent = localStorage.getItem("nsn-crosstune-current");
+        if (savedCurrent) setCurrentTrack(JSON.parse(savedCurrent));
+        const savedLyrics = localStorage.getItem("nsn-crosstune-lyrics-cache");
+        if (savedLyrics) setLyricsCache(JSON.parse(savedLyrics));
         const savedEq = localStorage.getItem("nsn-crosstune-eq");
         if (savedEq) setEqState(JSON.parse(savedEq));
         const savedBg = localStorage.getItem("nsn-crosstune-bg") as BackgroundPreset | null;
@@ -260,18 +270,28 @@ export function CrossTuneApp() {
         if (savedMix) setMixupSeconds(Number(savedMix));
         const savedVol = localStorage.getItem("nsn-crosstune-volume");
         if (savedVol) setVolume(Number(savedVol));
+        const savedBgPlay = localStorage.getItem("nsn-crosstune-bg-play");
+        if (savedBgPlay !== null) setBackgroundPlayback(savedBgPlay === "true");
       } catch {
         // ignore storage errors
+      } finally {
+        hasHydratedRef.current = true;
       }
     });
   }, []);
 
-  // Persist preferences
+  // Persist preferences & library ONLY after hydration (prevents overwriting saved data!)
   useEffect(() => {
+    if (!hasHydratedRef.current) return;
     try {
       localStorage.setItem("nsn-crosstune-likes", JSON.stringify(likedTracks));
       localStorage.setItem("nsn-crosstune-playlists", JSON.stringify(userPlaylists));
       localStorage.setItem("nsn-crosstune-history", JSON.stringify(history.slice(0, 30)));
+      localStorage.setItem("nsn-crosstune-queue", JSON.stringify(queue.slice(0, 50)));
+      if (currentTrack) {
+        localStorage.setItem("nsn-crosstune-current", JSON.stringify(currentTrack));
+      }
+      localStorage.setItem("nsn-crosstune-lyrics-cache", JSON.stringify(lyricsCache));
       localStorage.setItem("nsn-crosstune-eq", JSON.stringify(eqState));
       localStorage.setItem("nsn-crosstune-bg", bgPreset);
       localStorage.setItem("nsn-crosstune-christmas", String(christmasMode));
@@ -279,10 +299,26 @@ export function CrossTuneApp() {
       localStorage.setItem("nsn-crosstune-lang", lang);
       localStorage.setItem("nsn-crosstune-mixup", String(mixupSeconds));
       localStorage.setItem("nsn-crosstune-volume", String(volume));
+      localStorage.setItem("nsn-crosstune-bg-play", String(backgroundPlayback));
     } catch {
       // ignore
     }
-  }, [likedTracks, userPlaylists, history, eqState, bgPreset, christmasMode, customBgUrl, lang, mixupSeconds, volume]);
+  }, [
+    likedTracks,
+    userPlaylists,
+    history,
+    queue,
+    currentTrack,
+    lyricsCache,
+    eqState,
+    bgPreset,
+    christmasMode,
+    customBgUrl,
+    lang,
+    mixupSeconds,
+    volume,
+    backgroundPlayback,
+  ]);
 
   // Apply Web Audio API 10-band EQ when available
   const setupAudioEq = useCallback(() => {
@@ -336,13 +372,20 @@ export function CrossTuneApp() {
     });
   }, [effectiveEqState]);
 
-  // Fetch lyrics when track changes
+  // Fetch lyrics when track changes (check local cache first, then auto-search LRCLIB & cache)
   useEffect(() => {
     if (!currentTrack) return;
     let cancelled = false;
     (async () => {
       await Promise.resolve();
       if (cancelled) return;
+      const cached = lyricsCache[currentTrack.id];
+      if (cached && (cached.synced.length > 0 || cached.plain.length > 0)) {
+        setSyncedLyrics(cached.synced);
+        setPlainLyrics(cached.plain);
+        setLoadingLyrics(false);
+        return;
+      }
       setLoadingLyrics(true);
       setSyncedLyrics([]);
       setPlainLyrics([]);
@@ -351,11 +394,17 @@ export function CrossTuneApp() {
       setSyncedLyrics(res.synced);
       setPlainLyrics(res.plain);
       setLoadingLyrics(false);
+      if (res.synced.length > 0 || res.plain.length > 0) {
+        setLyricsCache((prev) => ({
+          ...prev,
+          [currentTrack.id]: { synced: res.synced, plain: res.plain },
+        }));
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [currentTrack]);
+  }, [currentTrack, lyricsCache]);
 
   // Preload YouTube IFrame API on mount for instant playback
   useEffect(() => {
@@ -928,7 +977,7 @@ export function CrossTuneApp() {
         <div className="hidden sm:block">
           <PlatformBadge platform={track.platform} />
         </div>
-        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
           <button
             onClick={() => toggleLike(track)}
             className={`p-1.5 rounded-lg cursor-pointer ${
@@ -1351,15 +1400,18 @@ export function CrossTuneApp() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                     {liveTrending.map((t) => {
                       const active = currentTrack?.id === t.id;
+                      const liked = isTrackLiked(t.id);
                       return (
-                        <button
+                        <div
                           key={t.id}
-                          onClick={() => playTrack(t)}
-                          className={`group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border transition-all text-left cursor-pointer ${
+                          className={`group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border transition-all text-left flex flex-col ${
                             active ? "border-[#e5884b]/60" : "border-[#ededed14]"
                           }`}
                         >
-                          <div className="relative aspect-square rounded-xl overflow-hidden mb-3">
+                          <button
+                            onClick={() => playTrack(t)}
+                            className="relative aspect-square rounded-xl overflow-hidden mb-2.5 w-full cursor-pointer"
+                          >
                             <img
                               src={t.cover}
                               alt={t.title}
@@ -1372,12 +1424,57 @@ export function CrossTuneApp() {
                                 <Play className="w-4 h-4 fill-current ml-0.5" />
                               )}
                             </div>
+                          </button>
+                          <button
+                            onClick={() => playTrack(t)}
+                            className="text-left cursor-pointer"
+                          >
+                            <div className="text-[13.5px] font-bold text-[#ededed] truncate">
+                              {t.title}
+                            </div>
+                            <div className="text-[12px] text-[#a1a1a6] truncate mt-0.5">{t.artist}</div>
+                          </button>
+                          {/* Quick Action Buttons without playing */}
+                          <div className="mt-2.5 pt-2 border-t border-[#ededed14] flex items-center justify-between gap-1">
+                            <button
+                              onClick={() => toggleLike(t)}
+                              className={`p-1.5 rounded-lg hover:bg-[#2a2a2d] cursor-pointer ${
+                                liked ? "text-[#e5884b]" : "text-[#85858b] hover:text-[#ededed]"
+                              }`}
+                              title={liked ? "Bỏ thích" : "Ưa thích"}
+                            >
+                              <Heart className={`w-3.5 h-3.5 ${liked ? "fill-current" : ""}`} />
+                            </button>
+                            <button
+                              onClick={() => addTrackToFirstOrNewPlaylist(t)}
+                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              title="Thêm vào Playlist"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => addToQueue(t)}
+                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              title="Thêm vào hàng đợi"
+                            >
+                              <ListPlus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setDownloadTrack(t)}
+                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#e5884b] cursor-pointer"
+                              title="Tải về máy"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setInspectedTrack(t)}
+                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              title="Thông tin bài hát"
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-                          <div className="text-[13.5px] font-bold text-[#ededed] truncate">
-                            {t.title}
-                          </div>
-                          <div className="text-[12px] text-[#a1a1a6] truncate mt-0.5">{t.artist}</div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -1842,6 +1939,17 @@ export function CrossTuneApp() {
         onNext={handleNext}
         onSeek={handleSeek}
         onToggleLike={() => currentTrack && toggleLike(currentTrack)}
+        onSelectCustomLyrics={(synced, plain) => {
+          setSyncedLyrics(synced);
+          setPlainLyrics(plain);
+          if (currentTrack) {
+            setLyricsCache((prev) => ({
+              ...prev,
+              [currentTrack.id]: { synced, plain },
+            }));
+          }
+          showToast("Đã cập nhật và lưu lời bài hát vào bộ nhớ máy!");
+        }}
       />
 
       <QueueDrawer
