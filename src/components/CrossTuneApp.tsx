@@ -65,6 +65,7 @@ import { ImportModal } from "./ImportModal";
 import { NsnInfoModal } from "./NsnInfoModal";
 import { TrackInfoModal } from "./TrackInfoModal";
 import { DownloadModal } from "./DownloadModal";
+import { PlaylistPickerModal } from "./PlaylistPickerModal";
 import { ChristmasGarland, SnowfallOverlay } from "./ChristmasDecor";
 import { CrossTuneLogo, EqPlayingBars, PlatformBadge } from "./icons";
 
@@ -209,6 +210,7 @@ export function CrossTuneApp() {
   const [importOpen, setImportOpen] = useState(false);
   const [inspectedTrack, setInspectedTrack] = useState<Track | null>(null);
   const [downloadTrack, setDownloadTrack] = useState<Track | null>(null);
+  const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
   const [nsnModal, setNsnModal] = useState<{ open: boolean; tab: "about" | "coffee" | "changelog" }>({
     open: false,
     tab: "about",
@@ -895,26 +897,41 @@ export function CrossTuneApp() {
   };
 
   const addTrackToFirstOrNewPlaylist = (track: Track) => {
-    if (userPlaylists.length === 0) {
-      const newPl: UserPlaylist = {
-        id: `pl_${Date.now()}`,
-        name: "Playlist của tôi",
-        tracks: [track],
-        createdAt: new Date().toISOString(),
-      };
-      setUserPlaylists([newPl]);
-      showToast(`Đã lưu "${track.title}" vào "${newPl.name}"`);
-      return;
-    }
-    const target = userPlaylists[0];
+    setPickerTrack(track);
+  };
+
+  const handleToggleTrackInPlaylist = (playlistId: string, track: Track) => {
+    const target = userPlaylists.find((p) => p.id === playlistId);
+    if (!target) return;
+    const exists = target.tracks.some((t) => t.id === track.id);
     setUserPlaylists((prev) =>
       prev.map((pl) =>
-        pl.id === target.id && !pl.tracks.some((t) => t.id === track.id)
-          ? { ...pl, tracks: [...pl.tracks, track] }
+        pl.id === playlistId
+          ? {
+              ...pl,
+              tracks: exists
+                ? pl.tracks.filter((t) => t.id !== track.id)
+                : [...pl.tracks, track],
+            }
           : pl
       )
     );
-    showToast(`Đã thêm "${track.title}" vào "${target.name}"`);
+    showToast(
+      exists
+        ? `Đã xóa "${track.title}" khỏi "${target.name}"`
+        : `Đã thêm "${track.title}" vào "${target.name}"`
+    );
+  };
+
+  const handleCreatePlaylistWithTrack = (name: string, track: Track) => {
+    const newPl: UserPlaylist = {
+      id: `pl_${Date.now()}`,
+      name,
+      tracks: [track],
+      createdAt: new Date().toISOString(),
+    };
+    setUserPlaylists((prev) => [newPl, ...prev]);
+    showToast(`Đã tạo "${name}" và thêm "${track.title}"`);
   };
 
   // Filtered tracks
@@ -1685,17 +1702,31 @@ export function CrossTuneApp() {
                 </div>
 
                 {activeTab === "library" && userPlaylists.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     {userPlaylists.map((pl) => (
-                      <button
+                      <div
                         key={pl.id}
-                        onClick={() => setSelectedUserPlaylistId(pl.id)}
-                        className="p-4 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left cursor-pointer"
+                        className="p-4 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] flex items-center justify-between gap-3 transition-colors"
                       >
-                        <Disc3 className="w-8 h-8 text-[#e5884b] mb-2" />
-                        <div className="text-[14px] font-bold text-[#ededed] truncate">{pl.name}</div>
-                        <div className="text-[12px] text-[#85858b]">{pl.tracks.length} bài hát</div>
-                      </button>
+                        <button
+                          onClick={() => setSelectedUserPlaylistId(pl.id)}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <Disc3 className="w-7 h-7 text-[#e5884b] mb-2" />
+                          <div className="text-[14px] font-bold text-[#ededed] truncate">{pl.name}</div>
+                          <div className="text-[12px] text-[#85858b]">{pl.tracks.length} bài hát</div>
+                        </button>
+                        {pl.tracks.length > 0 && (
+                          <button
+                            onClick={() => playTrack(pl.tracks[0], pl.tracks)}
+                            className="px-3 py-2 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[11.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer shadow-md"
+                            title={`Phát tất cả "${pl.name}"`}
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            Phát tất cả
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -2105,6 +2136,15 @@ export function CrossTuneApp() {
         plainLyrics={downloadTrack?.id === currentTrack?.id ? plainLyrics : []}
         onClose={() => setDownloadTrack(null)}
         onNotify={showToast}
+      />
+
+      <PlaylistPickerModal
+        key={pickerTrack?.id || "picker-none"}
+        track={pickerTrack}
+        playlists={userPlaylists}
+        onClose={() => setPickerTrack(null)}
+        onToggleTrackInPlaylist={handleToggleTrackInPlaylist}
+        onCreatePlaylistWithTrack={handleCreatePlaylistWithTrack}
       />
 
       {/* Toast Notification */}
