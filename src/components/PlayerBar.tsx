@@ -17,6 +17,7 @@ import {
   Maximize2,
   Loader2,
   Info,
+  Download,
 } from "lucide-react";
 import type { RepeatMode, Track } from "@/types/music";
 import { formatDuration } from "@/lib/audio-engine";
@@ -49,6 +50,7 @@ interface PlayerBarProps {
   onOpenQueue: () => void;
   onOpenLyricsMv: () => void;
   onOpenTrackInfo: () => void;
+  onOpenDownload: () => void;
 }
 
 export function PlayerBar({
@@ -77,6 +79,7 @@ export function PlayerBar({
   onOpenQueue,
   onOpenLyricsMv,
   onOpenTrackInfo,
+  onOpenDownload,
 }: PlayerBarProps) {
   const safeDuration = duration > 0 ? duration : currentTrack?.duration || 210;
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
@@ -244,6 +247,15 @@ export function PlayerBar({
         >
           <Sliders className="w-3.5 h-3.5" />
           <span className="hidden lg:inline">EQ</span>
+        </button>
+
+        <button
+          onClick={onOpenDownload}
+          disabled={!currentTrack}
+          className="p-2 rounded-lg text-[#a1a1a6] hover:text-[#e5884b] hover:bg-[#232325] transition-colors cursor-pointer disabled:opacity-40"
+          title="Tải nhạc về máy (MP3 / WAV / OGG / LRC)"
+        >
+          <Download className="w-4 h-4" />
         </button>
 
         <button

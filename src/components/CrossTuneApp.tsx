@@ -24,6 +24,7 @@ import {
   Snowflake,
   Upload,
   RefreshCw,
+  Download,
 } from "lucide-react";
 import catalogData from "@/data/catalog.json";
 import type {
@@ -62,6 +63,7 @@ import { QueueDrawer } from "./QueueDrawer";
 import { ImportModal } from "./ImportModal";
 import { NsnInfoModal } from "./NsnInfoModal";
 import { TrackInfoModal } from "./TrackInfoModal";
+import { DownloadModal } from "./DownloadModal";
 import { ChristmasGarland, SnowfallOverlay } from "./ChristmasDecor";
 import { CrossTuneLogo, EqPlayingBars, PlatformBadge } from "./icons";
 
@@ -205,6 +207,7 @@ export function CrossTuneApp() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [inspectedTrack, setInspectedTrack] = useState<Track | null>(null);
+  const [downloadTrack, setDownloadTrack] = useState<Track | null>(null);
   const [nsnModal, setNsnModal] = useState<{ open: boolean; tab: "about" | "coffee" | "changelog" }>({
     open: false,
     tab: "about",
@@ -955,6 +958,13 @@ export function CrossTuneApp() {
             title="Kiểm tra / Sửa thông tin & link nhạc"
           >
             <Info className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setDownloadTrack(track)}
+            className="p-1.5 rounded-lg text-[#85858b] hover:text-[#e5884b] cursor-pointer"
+            title="Tải nhạc về máy (Đa định dạng)"
+          >
+            <Download className="w-4 h-4" />
           </button>
           {onRemoveFromList && (
             <button
@@ -1770,6 +1780,7 @@ export function CrossTuneApp() {
         onOpenQueue={() => setQueueOpen(true)}
         onOpenLyricsMv={() => setLyricsOpen(true)}
         onOpenTrackInfo={() => currentTrack && setInspectedTrack(currentTrack)}
+        onOpenDownload={() => currentTrack && setDownloadTrack(currentTrack)}
       />
 
       {/* Mobile Bottom Nav */}
@@ -1863,6 +1874,15 @@ export function CrossTuneApp() {
         track={inspectedTrack}
         onClose={() => setInspectedTrack(null)}
         onSaveTrack={handleSaveTrack}
+      />
+
+      <DownloadModal
+        key={downloadTrack?.id || "dl-none"}
+        track={downloadTrack}
+        syncedLyrics={downloadTrack?.id === currentTrack?.id ? syncedLyrics : []}
+        plainLyrics={downloadTrack?.id === currentTrack?.id ? plainLyrics : []}
+        onClose={() => setDownloadTrack(null)}
+        onNotify={showToast}
       />
 
       {/* Toast Notification */}
