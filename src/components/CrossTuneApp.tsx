@@ -1,0 +1,1438 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Search,
+  Play,
+  Pause,
+  Heart,
+  Plus,
+  ListPlus,
+  Sliders,
+  Info,
+  Sparkles,
+  Disc3,
+  Radio,
+  Home,
+  Compass,
+  Library,
+  Settings,
+  Link2,
+  Loader2,
+  Trash2,
+} from "lucide-react";
+import catalogData from "@/data/catalog.json";
+import type {
+  Album,
+  BackgroundPreset,
+  Category,
+  EqState,
+  LyricLine,
+  NavTab,
+  Platform,
+  Playlist,
+  RepeatMode,
+  TopMix,
+  Track,
+  UserPlaylist,
+} from "@/types/music";
+import {
+  EQ_FREQUENCIES,
+  EQ_PRESETS,
+  detectAiEqPreset,
+  fetchLyricsForTrack,
+  parseImportedUrl,
+  resolveTrackPreviewUrl,
+  searchItunesTracks,
+} from "@/lib/audio-engine";
+import { Sidebar } from "./Sidebar";
+import { PlayerBar } from "./PlayerBar";
+import { EqModal } from "./EqModal";
+import { LyricsMvModal } from "./LyricsMvModal";
+import { QueueDrawer } from "./QueueDrawer";
+import { ImportModal } from "./ImportModal";
+import { NsnInfoModal } from "./NsnInfoModal";
+import { CrossTuneLogo, EqPlayingBars, PlatformBadge } from "./icons";
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        el: HTMLElement | string,
+        opts: {
+          height?: string;
+          width?: string;
+          videoId?: string;
+          playerVars?: Record<string, number | string>;
+          events?: {
+            onReady?: (e: { target: YTPlayer }) => void;
+            onStateChange?: (e: { data: number }) => void;
+          };
+        }
+      ) => YTPlayer;
+      PlayerState?: { PLAYING: number; PAUSED: number; ENDED: number };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+interface YTPlayer {
+  loadVideoById: (id: string) => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (sec: number, allowSeekAhead?: boolean) => void;
+  setVolume: (vol: number) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  destroy: () => void;
+}
+
+const categories = catalogData.categories as Category[];
+const playlists = catalogData.playlists as Playlist[];
+const albums = catalogData.albums as Album[];
+const topMixes = catalogData.topMixes as TopMix[];
+const trendingTracks = catalogData.trending as Track[];
+const unifiedTracks = catalogData.unifiedTracks as Track[];
+const initialQueue = catalogData.initialQueue as Track[];
+
+const BG_THEMES: Record<BackgroundPreset, { label: string; style: string }> = {
+  graphite: {
+    label: "Graphite mặc định",
+    style: "radial-gradient(circle at 20% 0%, rgba(229,136,75,0.08), transparent 45%), #141415",
+  },
+  "warm-studio": {
+    label: "Đèn phòng thu ấm",
+    style: "radial-gradient(circle at 80% 10%, rgba(229,136,75,0.18), transparent 50%), #161311",
+  },
+  "emerald-forest": {
+    label: "Rừng đêm Emerald",
+    style: "radial-gradient(circle at 15% 15%, rgba(29,185,84,0.14), transparent 50%), #0f1613",
+  },
+  "purple-sunset": {
+    label: "Hoàng hôn tím",
+    style: "radial-gradient(circle at 75% 15%, rgba(168,85,247,0.16), transparent 50%), #141118",
+  },
+  "cover-ambient": {
+    label: "Theo màu bìa bài hát",
+    style: "radial-gradient(circle at 50% 0%, rgba(229,136,75,0.20), transparent 55%), #121214",
+  },
+};
+
+export function CrossTuneApp() {
+  // Navigation & Filters
+  const [activeTab, setActiveTab] = useState<NavTab>("home");
+  const [platformFilter, setPlatformFilter] = useState<Platform | "all">("all");
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [selectedUserPlaylistId, setSelectedUserPlaylistId] = useState<string | null>(null);
+  const [activeCollection, setActiveCollection] = useState<{
+    title: string;
+    subtitle: string;
+    cover: string;
+    tracks: Track[];
+  } | null>(null);
+
+  // Search
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  // Playback state
+  const [currentTrack, setCurrentTrack] = useState<Track | null>(trendingTracks[0] || null);
+  const [queue, setQueue] = useState<Track[]>(initialQueue);
+  const [history, setHistory] = useState<Track[]>([]);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(80);
+  const [isMuted, setIsMuted] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>("off");
+  const [autoRadio, setAutoRadio] = useState(true);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Library & Preferences
+  const [likedTracks, setLikedTracks] = useState<Track[]>([]);
+  const [userPlaylists, setUserPlaylists] = useState<UserPlaylist[]>([]);
+  const [lang, setLang] = useState<"vi" | "en">("vi");
+  const [bgPreset, setBgPreset] = useState<BackgroundPreset>("graphite");
+  const [mixupSeconds, setMixupSeconds] = useState(4);
+  const [eqState, setEqState] = useState<EqState>({
+    enabled: true,
+    mode: "ai",
+    presetName: "pop",
+    bands: [...EQ_PRESETS.pop.bands],
+  });
+
+  // Modals & Drawers
+  const [eqOpen, setEqOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [nsnModal, setNsnModal] = useState<{ open: boolean; tab: "about" | "coffee" | "changelog" }>({
+    open: false,
+    tab: "about",
+  });
+
+  // Lyrics
+  const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
+  const [plainLyrics, setPlainLyrics] = useState<string[]>([]);
+  const [loadingLyrics, setLoadingLyrics] = useState(false);
+
+  // Audio & YouTube refs
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayer | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
+  const eqConnectedRef = useRef(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  }, []);
+
+  // Load saved state from localStorage (nsn-crosstune-*)
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const savedLikes = localStorage.getItem("nsn-crosstune-likes");
+        if (savedLikes) setLikedTracks(JSON.parse(savedLikes));
+        const savedPl = localStorage.getItem("nsn-crosstune-playlists");
+        if (savedPl) setUserPlaylists(JSON.parse(savedPl));
+        const savedHist = localStorage.getItem("nsn-crosstune-history");
+        if (savedHist) setHistory(JSON.parse(savedHist));
+        const savedEq = localStorage.getItem("nsn-crosstune-eq");
+        if (savedEq) setEqState(JSON.parse(savedEq));
+        const savedBg = localStorage.getItem("nsn-crosstune-bg") as BackgroundPreset | null;
+        if (savedBg && BG_THEMES[savedBg]) setBgPreset(savedBg);
+        const savedLang = localStorage.getItem("nsn-crosstune-lang");
+        if (savedLang === "en" || savedLang === "vi") setLang(savedLang);
+        const savedMix = localStorage.getItem("nsn-crosstune-mixup");
+        if (savedMix) setMixupSeconds(Number(savedMix));
+        const savedVol = localStorage.getItem("nsn-crosstune-volume");
+        if (savedVol) setVolume(Number(savedVol));
+      } catch {
+        // ignore storage errors
+      }
+    });
+  }, []);
+
+  // Persist preferences
+  useEffect(() => {
+    try {
+      localStorage.setItem("nsn-crosstune-likes", JSON.stringify(likedTracks));
+      localStorage.setItem("nsn-crosstune-playlists", JSON.stringify(userPlaylists));
+      localStorage.setItem("nsn-crosstune-history", JSON.stringify(history.slice(0, 30)));
+      localStorage.setItem("nsn-crosstune-eq", JSON.stringify(eqState));
+      localStorage.setItem("nsn-crosstune-bg", bgPreset);
+      localStorage.setItem("nsn-crosstune-lang", lang);
+      localStorage.setItem("nsn-crosstune-mixup", String(mixupSeconds));
+      localStorage.setItem("nsn-crosstune-volume", String(volume));
+    } catch {
+      // ignore
+    }
+  }, [likedTracks, userPlaylists, history, eqState, bgPreset, lang, mixupSeconds, volume]);
+
+  // Apply Web Audio API 10-band EQ when available
+  const setupAudioEq = useCallback(() => {
+    if (!audioRef.current || eqConnectedRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(audioRef.current);
+      const filters = EQ_FREQUENCIES.map((freq, idx) => {
+        const f = ctx.createBiquadFilter();
+        f.type = idx === 0 ? "lowshelf" : idx === EQ_FREQUENCIES.length - 1 ? "highshelf" : "peaking";
+        f.frequency.value = freq;
+        f.Q.value = 1.4;
+        f.gain.value = eqState.enabled ? eqState.bands[idx] : 0;
+        return f;
+      });
+      source.connect(filters[0]);
+      for (let i = 0; i < filters.length - 1; i++) {
+        filters[i].connect(filters[i + 1]);
+      }
+      filters[filters.length - 1].connect(ctx.destination);
+      audioCtxRef.current = ctx;
+      eqFiltersRef.current = filters;
+      eqConnectedRef.current = true;
+    } catch {
+      // Graceful fallback if browser blocks MediaElementSource
+    }
+  }, [eqState.bands, eqState.enabled]);
+
+  // Effective EQ state (auto-tunes in AI mode without extra effect renders)
+  const effectiveEqState = useMemo<EqState>(() => {
+    if (eqState.mode === "ai" && currentTrack) {
+      const { presetKey } = detectAiEqPreset(currentTrack);
+      const preset = EQ_PRESETS[presetKey];
+      if (preset) {
+        return {
+          ...eqState,
+          presetName: presetKey,
+          bands: [...preset.bands],
+        };
+      }
+    }
+    return eqState;
+  }, [eqState, currentTrack]);
+
+  useEffect(() => {
+    if (!eqFiltersRef.current.length) return;
+    eqFiltersRef.current.forEach((f, idx) => {
+      f.gain.value = effectiveEqState.enabled ? effectiveEqState.bands[idx] || 0 : 0;
+    });
+  }, [effectiveEqState]);
+
+  // Fetch lyrics when track changes
+  useEffect(() => {
+    if (!currentTrack) return;
+    let cancelled = false;
+    (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoadingLyrics(true);
+      setSyncedLyrics([]);
+      setPlainLyrics([]);
+      const res = await fetchLyricsForTrack(currentTrack);
+      if (cancelled) return;
+      setSyncedLyrics(res.synced);
+      setPlainLyrics(res.plain);
+      setLoadingLyrics(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack]);
+
+  // YouTube IFrame API loader
+  const ensureYouTubePlayer = useCallback(
+    (videoId: string) => {
+      const mount = () => {
+        if (!window.YT?.Player || !ytContainerRef.current) return;
+        if (ytPlayerRef.current) {
+          ytPlayerRef.current.loadVideoById(videoId);
+          ytPlayerRef.current.setVolume(isMuted ? 0 : volume);
+          return;
+        }
+        ytPlayerRef.current = new window.YT.Player(ytContainerRef.current, {
+          height: "1",
+          width: "1",
+          videoId,
+          playerVars: { autoplay: 1, controls: 0, playsinline: 1 },
+          events: {
+            onReady: (e) => {
+              e.target.setVolume(isMuted ? 0 : volume);
+              e.target.playVideo();
+              setIsPlaying(true);
+              setIsBuffering(false);
+            },
+            onStateChange: (e) => {
+              const PS = window.YT?.PlayerState;
+              if (!PS) return;
+              if (e.data === PS.PLAYING) {
+                setIsPlaying(true);
+                setIsBuffering(false);
+              } else if (e.data === PS.PAUSED) {
+                setIsPlaying(false);
+              }
+            },
+          },
+        });
+      };
+
+      if (window.YT?.Player) {
+        mount();
+      } else {
+        window.onYouTubeIframeAPIReady = mount;
+        if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+          const s = document.createElement("script");
+          s.src = "https://www.youtube.com/iframe_api";
+          document.body.appendChild(s);
+        }
+      }
+    },
+    [isMuted, volume]
+  );
+
+  // Play a specific track
+  const playTrack = useCallback(
+    async (track: Track) => {
+      setCurrentTrack(track);
+      setCurrentTime(0);
+      setDuration(track.duration || 210);
+      setIsBuffering(true);
+      setHistory((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 30));
+
+      // Pause existing engines
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      if (ytPlayerRef.current && !track.youtubeId) {
+        try {
+          ytPlayerRef.current.pauseVideo();
+        } catch {
+          // ignore
+        }
+      }
+
+      if (track.youtubeId) {
+        ensureYouTubePlayer(track.youtubeId);
+        return;
+      }
+
+      const streamUrl = await resolveTrackPreviewUrl(track);
+      if (streamUrl && audioRef.current) {
+        setupAudioEq();
+        if (audioCtxRef.current?.state === "suspended") {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+        audioRef.current.src = streamUrl;
+        audioRef.current.volume = (isMuted ? 0 : volume) / 100;
+        try {
+          await audioRef.current.play();
+          setIsPlaying(true);
+          setIsBuffering(false);
+        } catch {
+          setIsPlaying(false);
+          setIsBuffering(false);
+          showToast("Trình duyệt đang chặn tự động phát — nhấn Play để nghe.");
+        }
+      } else {
+        setIsBuffering(false);
+        setIsPlaying(false);
+        showToast("Không tìm thấy luồng audio trực tiếp cho bài này — hãy thử tìm kiếm hoặc dán link YouTube.");
+      }
+    },
+    [ensureYouTubePlayer, isMuted, setupAudioEq, showToast, volume]
+  );
+
+  const handleNext = useCallback(() => {
+    if (repeat === "one" && currentTrack) {
+      playTrack(currentTrack);
+      return;
+    }
+    if (queue.length > 0) {
+      const nextIdx = shuffle ? Math.floor(Math.random() * queue.length) : 0;
+      const nextTrack = queue[nextIdx];
+      setQueue((prev) => prev.filter((_, i) => i !== nextIdx));
+      playTrack(nextTrack);
+    } else if (autoRadio && unifiedTracks.length > 0) {
+      const rand = unifiedTracks[Math.floor(Math.random() * unifiedTracks.length)];
+      playTrack(rand);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [autoRadio, currentTrack, playTrack, queue, repeat, shuffle]);
+
+  const handlePrev = useCallback(() => {
+    if (currentTime > 3) {
+      if (audioRef.current && !currentTrack?.youtubeId) {
+        audioRef.current.currentTime = 0;
+      }
+      if (ytPlayerRef.current && currentTrack?.youtubeId) {
+        ytPlayerRef.current.seekTo(0, true);
+      }
+      setCurrentTime(0);
+      return;
+    }
+    if (history.length > 1) {
+      const prevTrack = history[1];
+      playTrack(prevTrack);
+    }
+  }, [currentTime, currentTrack, history, playTrack]);
+
+  const togglePlay = useCallback(() => {
+    if (!currentTrack) return;
+    if (currentTrack.youtubeId && ytPlayerRef.current) {
+      if (isPlaying) {
+        ytPlayerRef.current.pauseVideo();
+        setIsPlaying(false);
+      } else {
+        ytPlayerRef.current.playVideo();
+        setIsPlaying(true);
+      }
+      return;
+    }
+    if (!audioRef.current) return;
+    if (!audioRef.current.src) {
+      playTrack(currentTrack);
+      return;
+    }
+    if (isPlaying) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      if (audioCtxRef.current?.state === "suspended") {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  }, [currentTrack, isPlaying, playTrack]);
+
+  const handleSeek = useCallback(
+    (time: number) => {
+      setCurrentTime(time);
+      if (currentTrack?.youtubeId && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(time, true);
+      } else if (audioRef.current) {
+        audioRef.current.currentTime = time;
+      }
+    },
+    [currentTrack]
+  );
+
+  // Sync volume
+  useEffect(() => {
+    const vol = isMuted ? 0 : volume;
+    if (audioRef.current) audioRef.current.volume = vol / 100;
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setVolume(vol);
+      } catch {
+        // ignore
+      }
+    }
+  }, [volume, isMuted]);
+
+  // Poll YouTube time when YT is active
+  useEffect(() => {
+    if (!currentTrack?.youtubeId || !isPlaying) return;
+    const id = setInterval(() => {
+      if (ytPlayerRef.current) {
+        try {
+          const t = ytPlayerRef.current.getCurrentTime();
+          const d = ytPlayerRef.current.getDuration();
+          if (Number.isFinite(t)) setCurrentTime(t);
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        } catch {
+          // ignore
+        }
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [currentTrack, isPlaying]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === "ArrowRight") {
+        handleSeek(currentTime + 5);
+      } else if (e.code === "ArrowLeft") {
+        handleSeek(Math.max(0, currentTime - 5));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentTime, handleSeek, togglePlay]);
+
+  // Search handler
+  const handleSearch = async (q: string) => {
+    setSearchQuery(q);
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      return;
+    }
+
+    // Check if user pasted a URL directly
+    const parsedUrl = parseImportedUrl(trimmed);
+    if (parsedUrl) {
+      playTrack(parsedUrl);
+      setSearchQuery("");
+      return;
+    }
+
+    setActiveTab("search");
+    setSelectedUserPlaylistId(null);
+    setActiveCollection(null);
+    setIsSearching(true);
+    try {
+      const localMatches = unifiedTracks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
+          t.artist.toLowerCase().includes(trimmed.toLowerCase())
+      );
+      const remote = await searchItunesTracks(trimmed, 20);
+      const merged = [...localMatches];
+      const seen = new Set(merged.map((m) => `${m.title.toLowerCase()}-${m.artist.toLowerCase()}`));
+      for (const r of remote) {
+        const key = `${r.title.toLowerCase()}-${r.artist.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(r);
+        }
+      }
+      setSearchResults(merged);
+    } catch {
+      setSearchResults(
+        unifiedTracks.filter(
+          (t) =>
+            t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
+            t.artist.toLowerCase().includes(trimmed.toLowerCase())
+        )
+      );
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Like / Playlist helpers
+  const isTrackLiked = useCallback(
+    (id?: string) => !!id && likedTracks.some((t) => t.id === id),
+    [likedTracks]
+  );
+
+  const toggleLike = useCallback(
+    (track: Track) => {
+      setLikedTracks((prev) => {
+        const exists = prev.some((t) => t.id === track.id);
+        if (exists) {
+          showToast(`Đã bỏ thích "${track.title}"`);
+          return prev.filter((t) => t.id !== track.id);
+        }
+        showToast(`Đã thêm "${track.title}" vào Đã thích`);
+        return [track, ...prev];
+      });
+    },
+    [showToast]
+  );
+
+  const addToQueue = useCallback(
+    (track: Track) => {
+      setQueue((prev) => [...prev, track]);
+      showToast(`Đã thêm "${track.title}" vào hàng đợi`);
+    },
+    [showToast]
+  );
+
+  const createPlaylist = () => {
+    const name = window.prompt(lang === "vi" ? "Tên playlist mới:" : "New playlist name:");
+    if (!name?.trim()) return;
+    const newPl: UserPlaylist = {
+      id: `pl_${Date.now()}`,
+      name: name.trim(),
+      tracks: [],
+      createdAt: new Date().toISOString(),
+    };
+    setUserPlaylists((prev) => [newPl, ...prev]);
+    setSelectedUserPlaylistId(newPl.id);
+    setActiveTab("library");
+    showToast(`Đã tạo playlist "${newPl.name}"`);
+  };
+
+  const addTrackToFirstOrNewPlaylist = (track: Track) => {
+    if (userPlaylists.length === 0) {
+      const newPl: UserPlaylist = {
+        id: `pl_${Date.now()}`,
+        name: "Playlist của tôi",
+        tracks: [track],
+        createdAt: new Date().toISOString(),
+      };
+      setUserPlaylists([newPl]);
+      showToast(`Đã lưu "${track.title}" vào "${newPl.name}"`);
+      return;
+    }
+    const target = userPlaylists[0];
+    setUserPlaylists((prev) =>
+      prev.map((pl) =>
+        pl.id === target.id && !pl.tracks.some((t) => t.id === track.id)
+          ? { ...pl, tracks: [...pl.tracks, track] }
+          : pl
+      )
+    );
+    showToast(`Đã thêm "${track.title}" vào "${target.name}"`);
+  };
+
+  // Filtered tracks
+  const filteredTracks = useMemo(() => {
+    return unifiedTracks.filter((t) => {
+      if (platformFilter !== "all" && t.platform !== platformFilter) return false;
+      return true;
+    });
+  }, [platformFilter]);
+
+  const activeUserPlaylist = useMemo(
+    () => userPlaylists.find((p) => p.id === selectedUserPlaylistId) || null,
+    [userPlaylists, selectedUserPlaylistId]
+  );
+
+  const renderTrackRow = (track: Track, idx: number) => {
+    const isCurrent = currentTrack?.id === track.id;
+    const liked = isTrackLiked(track.id);
+    return (
+      <div
+        key={`${track.id}-${idx}`}
+        className={`group flex items-center gap-3 px-3 py-2 rounded-xl transition-colors ${
+          isCurrent ? "bg-[#232325] border border-[#e5884b]/30" : "hover:bg-[#19191b]"
+        }`}
+      >
+        <div className="w-6 text-center text-[12px] font-mono text-[#85858b] shrink-0">
+          {isCurrent && isPlaying ? <EqPlayingBars active /> : idx + 1}
+        </div>
+        <button
+          onClick={() => playTrack(track)}
+          className="relative w-10 h-10 rounded-lg overflow-hidden shrink-0 cursor-pointer"
+        >
+          <img src={track.cover} alt={track.title} className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+            <Play className="w-4 h-4 text-white fill-current" />
+          </div>
+        </button>
+        <button
+          onClick={() => playTrack(track)}
+          className="min-w-0 flex-1 text-left cursor-pointer"
+        >
+          <div
+            className={`text-[13.5px] font-semibold truncate ${
+              isCurrent ? "text-[#e5884b]" : "text-[#ededed]"
+            }`}
+          >
+            {track.title}
+          </div>
+          <div className="text-[12px] text-[#a1a1a6] truncate">{track.artist}</div>
+        </button>
+        <div className="hidden md:block text-[12px] text-[#85858b] truncate max-w-[180px]">
+          {track.album}
+        </div>
+        <div className="hidden sm:block">
+          <PlatformBadge platform={track.platform} />
+        </div>
+        <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+          <button
+            onClick={() => toggleLike(track)}
+            className={`p-1.5 rounded-lg cursor-pointer ${
+              liked ? "text-[#e5884b]" : "text-[#85858b] hover:text-[#ededed]"
+            }`}
+            title="Thích"
+          >
+            <Heart className={`w-4 h-4 ${liked ? "fill-current" : ""}`} />
+          </button>
+          <button
+            onClick={() => addToQueue(track)}
+            className="p-1.5 rounded-lg text-[#85858b] hover:text-[#ededed] cursor-pointer"
+            title="Thêm vào hàng đợi"
+          >
+            <ListPlus className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => addTrackToFirstOrNewPlaylist(track)}
+            className="p-1.5 rounded-lg text-[#85858b] hover:text-[#ededed] cursor-pointer"
+            title="Lưu vào Playlist"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="text-[12px] font-mono text-[#85858b] w-11 text-right">{track.time}</div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col overflow-hidden text-[#ededed]"
+      style={{ background: BG_THEMES[bgPreset].style }}
+    >
+      {/* Hidden Audio & YouTube Engine */}
+      <audio
+        ref={audioRef}
+        crossOrigin="anonymous"
+        onTimeUpdate={() => {
+          if (audioRef.current) setCurrentTime(audioRef.current.currentTime);
+        }}
+        onLoadedMetadata={() => {
+          if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
+            setDuration(audioRef.current.duration);
+          }
+        }}
+        onEnded={handleNext}
+      />
+      <div className="fixed -left-[9999px] -top-[9999px] w-px h-px overflow-hidden pointer-events-none">
+        <div ref={ytContainerRef} />
+      </div>
+
+      {/* Main Layout */}
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setSelectedUserPlaylistId(null);
+            setActiveCollection(null);
+          }}
+          platformFilter={platformFilter}
+          onSelectPlatform={setPlatformFilter}
+          userPlaylists={userPlaylists}
+          selectedPlaylistId={selectedUserPlaylistId}
+          onSelectUserPlaylist={(id) => {
+            setSelectedUserPlaylistId(id);
+            setActiveCollection(null);
+          }}
+          onCreatePlaylist={createPlaylist}
+          onOpenImport={() => setImportOpen(true)}
+          onOpenNsnInfo={(tab = "about") => setNsnModal({ open: true, tab })}
+          likedCount={likedTracks.length}
+          lang={lang}
+        />
+
+        {/* Workspace */}
+        <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          {/* TopBar */}
+          <header className="h-16 shrink-0 px-4 md:px-6 border-b border-[#ededed14] flex items-center justify-between gap-3 bg-[#141415]/60 backdrop-blur-md">
+            <div className="flex items-center gap-2.5 md:hidden">
+              <CrossTuneLogo className="w-7 h-7" />
+            </div>
+
+            {/* Search input */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSearch(searchQuery);
+              }}
+              className="relative flex-1 max-w-md"
+            >
+              <Search className="w-4 h-4 text-[#85858b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === "vi" ? "Tìm nhạc hoặc dán link YouTube/MP3..." : "Search music or paste URL..."
+                }
+                className="w-full pl-10 pr-4 py-2 rounded-full bg-[#19191b] border border-[#ededed14] focus:border-[#e5884b] outline-none text-[13px] text-[#ededed] placeholder:text-[#85858b] transition-colors"
+              />
+            </form>
+
+            {/* Right controls */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setImportOpen(true)}
+                className="md:hidden p-2 rounded-lg bg-[#19191b] border border-[#ededed14] text-[#e5884b] cursor-pointer"
+                title="Nhập link"
+              >
+                <Link2 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setEqOpen(true)}
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-[12px] font-medium text-[#a1a1a6] hover:text-[#ededed] cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 text-[#e5884b]" />
+                <span>10-Band EQ</span>
+              </button>
+              <button
+                onClick={() => setLang((l) => (l === "vi" ? "en" : "vi"))}
+                className="px-2.5 py-1.5 rounded-full bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-[11.5px] font-bold text-[#a1a1a6] hover:text-[#ededed] cursor-pointer uppercase"
+              >
+                {lang}
+              </button>
+              <button
+                onClick={() => setNsnModal({ open: true, tab: "about" })}
+                className="p-2 rounded-full bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-[#a1a1a6] hover:text-[#ededed] cursor-pointer"
+                title="Thông tin NSN & Mời cà phê"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Scrollable Content Area */}
+          <div className="flex-1 overflow-y-auto px-4 md:px-7 py-5 space-y-8">
+            {/* Collection Detail View */}
+            {activeCollection ? (
+              <div className="space-y-5">
+                <button
+                  onClick={() => setActiveCollection(null)}
+                  className="text-[12.5px] text-[#e5884b] hover:underline cursor-pointer"
+                >
+                  ← Quay lại
+                </button>
+                <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5 p-5 rounded-2xl bg-[#19191b] border border-[#ededed14]">
+                  <img
+                    src={activeCollection.cover}
+                    alt={activeCollection.title}
+                    className="w-36 h-36 rounded-2xl object-cover shadow-xl"
+                  />
+                  <div className="space-y-2">
+                    <div className="text-[11px] uppercase tracking-wider font-semibold text-[#e5884b]">
+                      {activeCollection.subtitle}
+                    </div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-[#ededed]">
+                      {activeCollection.title}
+                    </h1>
+                    <button
+                      onClick={() => {
+                        if (activeCollection.tracks.length > 0) {
+                          setQueue(activeCollection.tracks.slice(1));
+                          playTrack(activeCollection.tracks[0]);
+                        }
+                      }}
+                      className="mt-2 px-5 py-2 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      Phát tất cả ({activeCollection.tracks.length})
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {activeCollection.tracks.map((t, i) => renderTrackRow(t, i))}
+                </div>
+              </div>
+            ) : activeUserPlaylist ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] uppercase tracking-wider text-[#e5884b] font-semibold">
+                      Playlist cá nhân
+                    </span>
+                    <h1 className="text-2xl font-extrabold text-[#ededed]">
+                      {activeUserPlaylist.name}
+                    </h1>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {activeUserPlaylist.tracks.length > 0 && (
+                      <button
+                        onClick={() => {
+                          setQueue(activeUserPlaylist.tracks.slice(1));
+                          playTrack(activeUserPlaylist.tracks[0]);
+                        }}
+                        className="px-4 py-2 rounded-full bg-[#e5884b] text-[#0f0f10] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Phát tất cả
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setUserPlaylists((prev) =>
+                          prev.filter((p) => p.id !== activeUserPlaylist.id)
+                        );
+                        setSelectedUserPlaylistId(null);
+                      }}
+                      className="p-2 rounded-xl bg-[#19191b] text-[#ff5555] hover:bg-[#232325] cursor-pointer"
+                      title="Xóa playlist"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                {activeUserPlaylist.tracks.length === 0 ? (
+                  <div className="py-12 text-center text-[#85858b] text-sm">
+                    Playlist chưa có bài hát nào. Nhấn dấu + ở bất kỳ bài hát nào để thêm!
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {activeUserPlaylist.tracks.map((t, i) => renderTrackRow(t, i))}
+                  </div>
+                )}
+              </div>
+            ) : activeTab === "home" ? (
+              <>
+                {/* Category Pills */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {categories.map((cat) => {
+                    const active = selectedCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        onClick={() => setSelectedCategory(cat.id)}
+                        className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer border ${
+                          active
+                            ? "bg-[#ededed] text-[#0f0f10] border-transparent"
+                            : "bg-[#19191b] text-[#a1a1a6] border-[#ededed14] hover:text-[#ededed]"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Featured Hero */}
+                <section className="relative rounded-2xl overflow-hidden bg-gradient-to-r from-[#232325] via-[#19191b] to-[#141415] border border-[#ededed14] p-5 md:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                  <div className="space-y-2.5 max-w-xl">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#e5884b]/15 text-[#e5884b] text-[11px] font-semibold border border-[#e5884b]/25">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Âm nhạc đa nền tảng · Không quảng cáo
+                    </div>
+                    <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-[#ededed]">
+                      Spotify · YouTube · SoundCloud
+                    </h1>
+                    <p className="text-[13px] text-[#a1a1a6] leading-relaxed">
+                      Nghe nhạc chất lượng cao với 10-Band AI Equalizer, chuyển bài mượt Mixup và lời
+                      bài hát đồng bộ thời gian thực.
+                    </p>
+                    <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                      <button
+                        onClick={() => {
+                          if (trendingTracks[0]) {
+                            setQueue(trendingTracks.slice(1));
+                            playTrack(trendingTracks[0]);
+                          }
+                        }}
+                        className="px-5 py-2.5 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[13px] font-bold flex items-center gap-2 transition-transform hover:scale-[1.02] cursor-pointer"
+                      >
+                        <Radio className="w-4 h-4" />
+                        Phát Radio ngay
+                      </button>
+                      <button
+                        onClick={() => setImportOpen(true)}
+                        className="px-4 py-2.5 rounded-full bg-[#232325] hover:bg-[#2a2a2d] text-[#ededed] text-[13px] font-semibold border border-[#ededed14] cursor-pointer"
+                      >
+                        Dán link YouTube / MP3
+                      </button>
+                    </div>
+                  </div>
+                  {trendingTracks[0] && (
+                    <button
+                      onClick={() => playTrack(trendingTracks[0])}
+                      className="hidden sm:flex items-center gap-3.5 p-3 rounded-2xl bg-[#0f0f10]/80 border border-[#ededed14] hover:border-[#e5884b]/50 transition-all cursor-pointer shrink-0 group"
+                    >
+                      <img
+                        src={trendingTracks[0].cover}
+                        alt={trendingTracks[0].title}
+                        className="w-16 h-16 rounded-xl object-cover"
+                      />
+                      <div className="text-left pr-2">
+                        <div className="text-[10.5px] uppercase tracking-wider text-[#e5884b] font-semibold">
+                          Đang thịnh hành #1
+                        </div>
+                        <div className="text-[14px] font-bold text-[#ededed] group-hover:text-[#e5884b] transition-colors">
+                          {trendingTracks[0].title}
+                        </div>
+                        <div className="text-[12px] text-[#a1a1a6]">{trendingTracks[0].artist}</div>
+                      </div>
+                    </button>
+                  )}
+                </section>
+
+                {/* Trending Grid */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-[#ededed]">Thịnh hành</h2>
+                    <span className="text-[12px] text-[#85858b]">Việt Nam · Top Picks</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    {trendingTracks.map((t) => {
+                      const active = currentTrack?.id === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          onClick={() => playTrack(t)}
+                          className={`group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border transition-all text-left cursor-pointer ${
+                            active ? "border-[#e5884b]/60" : "border-[#ededed14]"
+                          }`}
+                        >
+                          <div className="relative aspect-square rounded-xl overflow-hidden mb-3">
+                            <img
+                              src={t.cover}
+                              alt={t.title}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-[#e5884b] text-[#0f0f10] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all">
+                              {active && isPlaying ? (
+                                <Pause className="w-4 h-4 fill-current" />
+                              ) : (
+                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-[13.5px] font-bold text-[#ededed] truncate">
+                            {t.title}
+                          </div>
+                          <div className="text-[12px] text-[#a1a1a6] truncate mt-0.5">{t.artist}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Top Mixes */}
+                <section className="space-y-3">
+                  <h2 className="text-lg font-bold text-[#ededed]">Dành cho bạn · Top Mixes</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    {topMixes.slice(0, 8).map((mix) => (
+                      <button
+                        key={mix.id}
+                        onClick={() =>
+                          setActiveCollection({
+                            title: mix.title,
+                            subtitle: mix.artistsText,
+                            cover: mix.cover,
+                            tracks: mix.tracks,
+                          })
+                        }
+                        className="group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left transition-all cursor-pointer"
+                      >
+                        <div className="relative aspect-square rounded-xl overflow-hidden mb-3">
+                          <img
+                            src={mix.cover}
+                            alt={mix.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          <div
+                            className="absolute inset-x-0 bottom-0 h-1.5"
+                            style={{ backgroundColor: mix.accent }}
+                          />
+                        </div>
+                        <div className="text-[13.5px] font-bold text-[#ededed] truncate">
+                          {mix.title}
+                        </div>
+                        <div className="text-[11.5px] text-[#85858b] truncate mt-0.5">
+                          {mix.artistsText}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Albums */}
+                <section className="space-y-3">
+                  <h2 className="text-lg font-bold text-[#ededed]">Album nổi bật</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                    {albums.map((alb) => (
+                      <button
+                        key={alb.id}
+                        onClick={() =>
+                          setActiveCollection({
+                            title: alb.title,
+                            subtitle: `${alb.artist} · ${alb.releaseYear}`,
+                            cover: alb.cover,
+                            tracks: alb.tracks,
+                          })
+                        }
+                        className="group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left transition-all cursor-pointer"
+                      >
+                        <div className="aspect-square rounded-xl overflow-hidden mb-2.5">
+                          <img
+                            src={alb.cover}
+                            alt={alb.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        </div>
+                        <div className="text-[13px] font-bold text-[#ededed] truncate">
+                          {alb.title}
+                        </div>
+                        <div className="text-[11.5px] text-[#a1a1a6] truncate">{alb.artist}</div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Unified Tracks */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold text-[#ededed]">Khám phá thêm</h2>
+                    <span className="text-[12px] text-[#85858b]">
+                      {filteredTracks.length} bài hát
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {filteredTracks.map((t, i) => renderTrackRow(t, i))}
+                  </div>
+                </section>
+              </>
+            ) : activeTab === "explore" ? (
+              <div className="space-y-6">
+                <h1 className="text-2xl font-extrabold text-[#ededed]">Khám phá & Playlist</h1>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {playlists.map((pl) => (
+                    <button
+                      key={pl.id}
+                      onClick={() =>
+                        setActiveCollection({
+                          title: pl.title,
+                          subtitle: `${pl.subtitle} · ${pl.trackCount} bài hát`,
+                          cover: pl.cover,
+                          tracks: unifiedTracks.slice(0, 12),
+                        })
+                      }
+                      className="group p-3.5 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left transition-all cursor-pointer"
+                    >
+                      <div className="aspect-square rounded-xl overflow-hidden mb-3">
+                        <img
+                          src={pl.cover}
+                          alt={pl.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        />
+                      </div>
+                      <div className="text-[14px] font-bold text-[#ededed] truncate">{pl.title}</div>
+                      <div className="text-[12px] text-[#85858b] truncate">{pl.subtitle}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : activeTab === "search" ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <h1 className="text-xl font-bold text-[#ededed]">
+                    {searchQuery ? `Kết quả tìm kiếm: "${searchQuery}"` : "Tìm kiếm bài hát"}
+                  </h1>
+                  {isSearching && <Loader2 className="w-5 h-5 animate-spin text-[#e5884b]" />}
+                </div>
+                {searchResults.length > 0 ? (
+                  <div className="space-y-1">
+                    {searchResults.map((t, i) => renderTrackRow(t, i))}
+                  </div>
+                ) : (
+                  <div className="py-14 text-center space-y-3 text-[#85858b]">
+                    <Search className="w-10 h-10 mx-auto opacity-40" />
+                    <p className="text-sm">
+                      Nhập tên bài hát, nghệ sĩ (VD: Sơn Tùng, SOOBIN, Đen...) hoặc dán link YouTube
+                      vào ô tìm kiếm phía trên.
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : activeTab === "library" || activeTab === "liked" ? (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <h1 className="text-2xl font-extrabold text-[#ededed]">
+                    {activeTab === "liked" ? "Bài hát đã thích" : "Thư viện của bạn"}
+                  </h1>
+                  <button
+                    onClick={createPlaylist}
+                    className="px-3.5 py-2 rounded-xl bg-[#e5884b] text-[#0f0f10] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Tạo Playlist
+                  </button>
+                </div>
+
+                {activeTab === "library" && userPlaylists.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    {userPlaylists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        onClick={() => setSelectedUserPlaylistId(pl.id)}
+                        className="p-4 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left cursor-pointer"
+                      >
+                        <Disc3 className="w-8 h-8 text-[#e5884b] mb-2" />
+                        <div className="text-[14px] font-bold text-[#ededed] truncate">{pl.name}</div>
+                        <div className="text-[12px] text-[#85858b]">{pl.tracks.length} bài hát</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <h2 className="text-[15px] font-bold text-[#ededed]">
+                    Đã thích ({likedTracks.length})
+                  </h2>
+                  {likedTracks.length === 0 ? (
+                    <p className="text-sm text-[#85858b] py-6">
+                      Chưa có bài hát nào được thích. Nhấn biểu tượng ❤️ để lưu bài hát yêu thích!
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      {likedTracks.map((t, i) => renderTrackRow(t, i))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Settings */
+              <div className="max-w-2xl space-y-6">
+                <h1 className="text-2xl font-extrabold text-[#ededed]">Cài đặt CrossTune</h1>
+
+                <div className="rounded-2xl bg-[#19191b] border border-[#ededed14] p-5 space-y-4">
+                  <h2 className="text-[14px] font-bold text-[#ededed]">Giao diện & Hình nền</h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(Object.keys(BG_THEMES) as BackgroundPreset[]).map((key) => (
+                      <button
+                        key={key}
+                        onClick={() => setBgPreset(key)}
+                        className={`p-3 rounded-xl border text-left text-[13px] font-medium transition-all cursor-pointer ${
+                          bgPreset === key
+                            ? "border-[#e5884b] bg-[#e5884b]/10 text-[#ededed]"
+                            : "border-[#ededed14] bg-[#0f0f10] text-[#a1a1a6] hover:text-[#ededed]"
+                        }`}
+                      >
+                        {BG_THEMES[key].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#19191b] border border-[#ededed14] p-5 space-y-4">
+                  <h2 className="text-[14px] font-bold text-[#ededed]">Phát nhạc & Âm thanh</h2>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <div>
+                      <div className="text-[13px] font-medium text-[#ededed]">
+                        Tự động phát nhạc liên quan (Auto Radio)
+                      </div>
+                      <div className="text-[11.5px] text-[#85858b]">
+                        Tự động chọn bài tiếp theo khi hết hàng đợi
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={autoRadio}
+                      onChange={(e) => setAutoRadio(e.target.checked)}
+                      className="accent-[#e5884b] w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="pt-2 border-t border-[#ededed14] flex items-center justify-between">
+                    <span className="text-[13px] text-[#ededed]">Ngôn ngữ giao diện</span>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setLang("vi")}
+                        className={`px-3 py-1 rounded-lg text-[12px] font-semibold cursor-pointer ${
+                          lang === "vi" ? "bg-[#e5884b] text-[#0f0f10]" : "bg-[#0f0f10] text-[#a1a1a6]"
+                        }`}
+                      >
+                        Tiếng Việt
+                      </button>
+                      <button
+                        onClick={() => setLang("en")}
+                        className={`px-3 py-1 rounded-lg text-[12px] font-semibold cursor-pointer ${
+                          lang === "en" ? "bg-[#e5884b] text-[#0f0f10]" : "bg-[#0f0f10] text-[#a1a1a6]"
+                        }`}
+                      >
+                        English
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Bottom Player Bar */}
+      <PlayerBar
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        isBuffering={isBuffering}
+        currentTime={currentTime}
+        duration={duration}
+        volume={volume}
+        isMuted={isMuted}
+        shuffle={shuffle}
+        repeat={repeat}
+        isLiked={isTrackLiked(currentTrack?.id)}
+        eqEnabled={eqState.enabled}
+        onTogglePlay={togglePlay}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        onSeek={handleSeek}
+        onVolumeChange={(v) => {
+          setVolume(v);
+          if (v > 0 && isMuted) setIsMuted(false);
+        }}
+        onToggleMute={() => setIsMuted((m) => !m)}
+        onToggleShuffle={() => setShuffle((s) => !s)}
+        onCycleRepeat={() =>
+          setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"))
+        }
+        onToggleLike={() => currentTrack && toggleLike(currentTrack)}
+        onOpenEq={() => setEqOpen(true)}
+        onOpenQueue={() => setQueueOpen(true)}
+        onOpenLyricsMv={() => setLyricsOpen(true)}
+      />
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden h-12 bg-[#0f0f10] border-t border-[#ededed14] flex items-center justify-around px-2 shrink-0">
+        {(
+          [
+            { id: "home", icon: Home, label: "Trang chủ" },
+            { id: "explore", icon: Compass, label: "Khám phá" },
+            { id: "search", icon: Search, label: "Tìm kiếm" },
+            { id: "library", icon: Library, label: "Thư viện" },
+            { id: "settings", icon: Settings, label: "Cài đặt" },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => {
+                setActiveTab(item.id);
+                setSelectedUserPlaylistId(null);
+                setActiveCollection(null);
+              }}
+              className={`flex flex-col items-center gap-0.5 text-[10px] cursor-pointer ${
+                active ? "text-[#e5884b]" : "text-[#85858b]"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Modals & Drawers */}
+      <EqModal
+        open={eqOpen}
+        onClose={() => setEqOpen(false)}
+        eqState={effectiveEqState}
+        onChangeEq={setEqState}
+        mixupSeconds={mixupSeconds}
+        onChangeMixup={setMixupSeconds}
+        currentTrack={currentTrack}
+      />
+
+      <LyricsMvModal
+        open={lyricsOpen}
+        onClose={() => setLyricsOpen(false)}
+        track={currentTrack}
+        isPlaying={isPlaying}
+        currentTime={currentTime}
+        duration={duration}
+        syncedLyrics={syncedLyrics}
+        plainLyrics={plainLyrics}
+        loadingLyrics={loadingLyrics}
+        isLiked={isTrackLiked(currentTrack?.id)}
+        onTogglePlay={togglePlay}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        onSeek={handleSeek}
+        onToggleLike={() => currentTrack && toggleLike(currentTrack)}
+      />
+
+      <QueueDrawer
+        open={queueOpen}
+        onClose={() => setQueueOpen(false)}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        queue={queue}
+        history={history}
+        onPlayTrack={playTrack}
+        onRemoveFromQueue={(id) => setQueue((prev) => prev.filter((t) => t.id !== id))}
+        onClearQueue={() => setQueue([])}
+      />
+
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportAndPlay={playTrack}
+      />
+
+      <NsnInfoModal
+        key={nsnModal.tab}
+        open={nsnModal.open}
+        onClose={() => setNsnModal((prev) => ({ ...prev, open: false }))}
+        initialTab={nsnModal.tab}
+      />
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed bottom-24 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#232325] border border-[#e5884b]/40 text-[12.5px] font-medium text-[#ededed] shadow-2xl">
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}

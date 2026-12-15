@@ -1,0 +1,42 @@
+{
+  "name": "crosstune",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CrossTune — Trình phát nhạc đa nền tảng (Spotify, YouTube & SoundCloud) với 10-Band AI EQ, Mixup, Synced Lyrics & Chế độ MV toàn màn hình",
+  "author": "Nguyễn Sơn Nam (Nsnnam)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Nsnnam/crosstune.git"
+  },
+  "homepage": "https://nsnnam.github.io/crosstune/",
+  "bugs": {
+    "url": "https://github.com/Nsnnam/crosstune/issues"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.6.0",
+    "next": "16.3.5",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.5",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}
