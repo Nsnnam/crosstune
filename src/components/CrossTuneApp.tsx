@@ -23,6 +23,7 @@ import {
   Pencil,
   Snowflake,
   Upload,
+  RefreshCw,
 } from "lucide-react";
 import catalogData from "@/data/catalog.json";
 import type {
@@ -44,11 +45,14 @@ import {
   EQ_PRESETS,
   detectAiEqPreset,
   enrichImportedTrack,
+  fetchAudiusTrending,
   fetchLyricsForTrack,
   fetchYouTubeOEmbed,
+  fetchYouTubeTrending,
   parseImportedUrl,
   resolveTrackPreviewUrl,
   searchAudiusTracks,
+  searchYouTubeTracks,
 } from "@/lib/audio-engine";
 import { Sidebar } from "./Sidebar";
 import { PlayerBar } from "./PlayerBar";
@@ -172,6 +176,11 @@ export function CrossTuneApp() {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>("off");
   const [autoRadio, setAutoRadio] = useState(true);
+  const [backgroundPlayback, setBackgroundPlayback] = useState(true);
+  const [liveTrending, setLiveTrending] = useState<Track[]>(trendingTracks);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingSource, setTrendingSource] = useState<"youtube" | "audius" | "mixed">("youtube");
+  const [trendingRegion, setTrendingRegion] = useState<"VN" | "US" | "KR" | "JP" | "GB">("VN");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Library & Preferences
@@ -627,6 +636,55 @@ export function CrossTuneApp() {
     return () => clearInterval(id);
   }, [currentTrack, isPlaying]);
 
+  // Load live trending from public sources on startup & when source/region changes
+  const refreshTrending = useCallback(
+    async (source = trendingSource, region = trendingRegion) => {
+      setTrendingLoading(true);
+      try {
+        let fetched: Track[] = [];
+        if (source === "youtube") {
+          fetched = await fetchYouTubeTrending(region, 8);
+        } else if (source === "audius") {
+          fetched = await fetchAudiusTrending("all", 8);
+        } else {
+          const [yt, au] = await Promise.all([
+            fetchYouTubeTrending(region, 4),
+            fetchAudiusTrending("all", 4),
+          ]);
+          fetched = [...yt, ...au];
+        }
+        if (fetched.length > 0) {
+          setLiveTrending(fetched);
+        } else {
+          setLiveTrending(trendingTracks);
+        }
+      } catch {
+        setLiveTrending(trendingTracks);
+      } finally {
+        setTrendingLoading(false);
+      }
+    },
+    [trendingRegion, trendingSource]
+  );
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      refreshTrending(trendingSource, trendingRegion);
+    });
+  }, [refreshTrending, trendingRegion, trendingSource]);
+
+  // Background playback resilience + Media Session API
+  useEffect(() => {
+    if (!backgroundPlayback) return;
+    const onVisibilityChange = () => {
+      if (audioCtxRef.current?.state === "suspended" && isPlaying) {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [backgroundPlayback, isPlaying]);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -644,6 +702,35 @@ export function CrossTuneApp() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [currentTime, handleSeek, togglePlay]);
+
+  // Media Session API for background playback & OS lock-screen controls
+  useEffect(() => {
+    if (!backgroundPlayback || typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+    if (currentTrack && typeof MediaMetadata !== "undefined") {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || "CrossTune",
+        artwork: currentTrack.cover
+          ? [{ src: currentTrack.cover, sizes: "512x512", type: "image/jpeg" }]
+          : [],
+      });
+    }
+    navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+    try {
+      navigator.mediaSession.setActionHandler("play", togglePlay);
+      navigator.mediaSession.setActionHandler("pause", togglePlay);
+      navigator.mediaSession.setActionHandler("previoustrack", handlePrev);
+      navigator.mediaSession.setActionHandler("nexttrack", handleNext);
+      navigator.mediaSession.setActionHandler("seekto", (details) => {
+        if (typeof details.seekTime === "number") handleSeek(details.seekTime);
+      });
+    } catch {
+      // ignore unsupported handlers
+    }
+  }, [backgroundPlayback, currentTrack, handleNext, handlePrev, handleSeek, isPlaying, togglePlay]);
 
   // Search handler
   const handleSearch = async (q: string) => {
@@ -675,9 +762,18 @@ export function CrossTuneApp() {
           t.title.toLowerCase().includes(trimmed.toLowerCase()) ||
           t.artist.toLowerCase().includes(trimmed.toLowerCase())
       );
-      const audius = await searchAudiusTracks(trimmed, 20);
-      const merged = [...localMatches, ...audius];
-      setSearchResults(merged);
+      const [ytResults, audiusResults] = await Promise.all([
+        searchYouTubeTracks(trimmed, 16),
+        searchAudiusTracks(trimmed, 12),
+      ]);
+      const merged = [...localMatches, ...ytResults, ...audiusResults];
+      const seen = new Set<string>();
+      const unique = merged.filter((t) => {
+        if (seen.has(t.id)) return false;
+        seen.add(t.id);
+        return true;
+      });
+      setSearchResults(unique);
     } catch {
       setSearchResults(
         unifiedTracks.filter(
@@ -1194,12 +1290,56 @@ export function CrossTuneApp() {
 
                 {/* Trending Grid */}
                 <section className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-[#ededed]">Thịnh hành</h2>
-                    <span className="text-[12px] text-[#85858b]">Việt Nam · Top Picks</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-[#ededed]">Thịnh hành</h2>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#e5884b]/15 text-[#e5884b] border border-[#e5884b]/25 font-semibold">
+                        Tự động cập nhật
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={trendingSource}
+                        onChange={(e) =>
+                          setTrendingSource(e.target.value as "youtube" | "audius" | "mixed")
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[#19191b] border border-[#ededed14] text-[12px] text-[#ededed] outline-none cursor-pointer"
+                      >
+                        <option value="youtube">YouTube Trending</option>
+                        <option value="audius">Audius Trending</option>
+                        <option value="mixed">Kết hợp YouTube + Audius</option>
+                      </select>
+                      {trendingSource !== "audius" && (
+                        <select
+                          value={trendingRegion}
+                          onChange={(e) =>
+                            setTrendingRegion(
+                              e.target.value as "VN" | "US" | "KR" | "JP" | "GB"
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[#19191b] border border-[#ededed14] text-[12px] text-[#ededed] outline-none cursor-pointer"
+                        >
+                          <option value="VN">Việt Nam (VN)</option>
+                          <option value="US">Hoa Kỳ (US)</option>
+                          <option value="KR">Hàn Quốc (KR)</option>
+                          <option value="JP">Nhật Bản (JP)</option>
+                          <option value="GB">Anh (GB)</option>
+                        </select>
+                      )}
+                      <button
+                        onClick={() => refreshTrending(trendingSource, trendingRegion)}
+                        disabled={trendingLoading}
+                        className="p-1.5 rounded-lg bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-[#a1a1a6] hover:text-[#ededed] cursor-pointer disabled:opacity-50"
+                        title="Làm mới bảng xếp hạng thịnh hành"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${trendingLoading ? "animate-spin text-[#e5884b]" : ""}`}
+                        />
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                    {trendingTracks.map((t) => {
+                    {liveTrending.map((t) => {
                       const active = currentTrack?.id === t.id;
                       return (
                         <button
@@ -1549,6 +1689,23 @@ export function CrossTuneApp() {
                       type="checkbox"
                       checked={autoRadio}
                       onChange={(e) => setAutoRadio(e.target.checked)}
+                      className="accent-[#e5884b] w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="pt-2 border-t border-[#ededed14] flex items-center justify-between cursor-pointer">
+                    <div>
+                      <div className="text-[13px] font-medium text-[#ededed]">
+                        Phát nhạc chạy nền & Điều khiển Media hệ thống
+                      </div>
+                      <div className="text-[11.5px] text-[#85858b]">
+                        Giữ phát nhạc khi chuyển tab / khóa màn hình & hỗ trợ phím media (Media Session)
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={backgroundPlayback}
+                      onChange={(e) => setBackgroundPlayback(e.target.checked)}
                       className="accent-[#e5884b] w-4 h-4"
                     />
                   </label>

@@ -157,6 +157,127 @@ interface AudiusTrack {
   user?: { name?: string };
 }
 
+interface PipedSearchItem {
+  url?: string;
+  type?: string;
+  title?: string;
+  thumbnail?: string;
+  uploaderName?: string;
+  duration?: number;
+}
+
+function extractIdFromPipedUrl(url?: string): string | null {
+  if (!url) return null;
+  const m = url.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+export async function searchYouTubeTracks(query: string, limit = 16): Promise<Track[]> {
+  if (!query.trim()) return [];
+  const tryFetch = async (filter: string) => {
+    const res = await fetch(
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(query)}&filter=${filter}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: PipedSearchItem[] };
+    return (data.items || [])
+      .map((item) => {
+        const ytId = extractIdFromPipedUrl(item.url);
+        if (!ytId || !item.title) return null;
+        const durationSec = item.duration && item.duration > 0 ? item.duration : 210;
+        return {
+          id: `yt_${ytId}`,
+          rawId: ytId,
+          title: item.title,
+          artist: item.uploaderName || "YouTube",
+          platform: "youtube" as Platform,
+          album: "YouTube Search",
+          duration: durationSec,
+          time: formatDuration(durationSec),
+          cover: item.thumbnail || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+          youtubeId: ytId,
+          permalinkUrl: `https://www.youtube.com/watch?v=${ytId}`,
+        } as Track;
+      })
+      .filter((t): t is Track => t !== null)
+      .slice(0, limit);
+  };
+
+  try {
+    const music = await tryFetch("music_songs");
+    if (music.length > 0) return music;
+    return await tryFetch("videos");
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchYouTubeTrending(region = "VN", limit = 12): Promise<Track[]> {
+  try {
+    const res = await fetch(
+      `https://api.piped.private.coffee/trending?region=${encodeURIComponent(region)}`
+    );
+    if (!res.ok) return [];
+    const items = (await res.json()) as PipedSearchItem[];
+    return (items || [])
+      .map((item) => {
+        const ytId = extractIdFromPipedUrl(item.url);
+        if (!ytId || !item.title) return null;
+        const durationSec = item.duration && item.duration > 0 ? item.duration : 210;
+        return {
+          id: `yt_${ytId}`,
+          rawId: ytId,
+          title: item.title,
+          artist: item.uploaderName || "YouTube Trending",
+          platform: "youtube" as Platform,
+          album: `YouTube Trending · ${region}`,
+          duration: durationSec,
+          time: formatDuration(durationSec),
+          cover: item.thumbnail || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+          youtubeId: ytId,
+          permalinkUrl: `https://www.youtube.com/watch?v=${ytId}`,
+        } as Track;
+      })
+      .filter((t): t is Track => t !== null)
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAudiusTrending(genre?: string, limit = 12): Promise<Track[]> {
+  try {
+    const genreParam = genre && genre !== "all" ? `&genre=${encodeURIComponent(genre)}` : "";
+    const res = await fetch(
+      `https://api.audius.co/v1/tracks/trending?app_name=crosstune&limit=${limit}${genreParam}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as { data?: AudiusTrack[] };
+    return (data.data || []).slice(0, limit).map((item) => {
+      const durationSec = Math.round(item.duration || 210);
+      return {
+        id: `au_${item.id}`,
+        rawId: item.id,
+        title: item.title,
+        artist: item.user?.name || "Audius Artist",
+        platform: "audius" as Platform,
+        album: item.genre || "Audius Trending",
+        duration: durationSec,
+        time: formatDuration(durationSec),
+        cover:
+          item.artwork?.["480x480"] ||
+          item.artwork?.["150x150"] ||
+          "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80",
+        category: item.genre || "Music",
+        streamUrl: `https://api.audius.co/v1/tracks/${item.id}/stream?app_name=crosstune`,
+        permalinkUrl: item.permalink ? `https://audius.co${item.permalink}` : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function searchAudiusTracks(query: string, limit = 15): Promise<Track[]> {
   if (!query.trim()) return [];
   try {
