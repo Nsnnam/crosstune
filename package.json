@@ -1,6 +1,6 @@
 {
   "name": "crosstune",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "CrossTune — Trình phát nhạc đa nền tảng (Spotify, YouTube & SoundCloud) với 10-Band AI EQ, Mixup, Synced Lyrics & Chế độ MV toàn màn hình",
   "author": "Nguyễn Sơn Nam (Nsnnam)",

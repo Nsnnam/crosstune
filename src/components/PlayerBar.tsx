@@ -85,36 +85,36 @@ export function PlayerBar({
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeDuration) * 100));
 
   return (
-    <footer className="h-[84px] shrink-0 bg-[#0f0f10]/95 backdrop-blur-xl border-t border-[#ededed14] px-3 md:px-5 flex items-center justify-between gap-3 z-30 select-none">
+    <footer className="h-[72px] md:h-[84px] shrink-0 bg-[#0f0f10]/95 backdrop-blur-xl border-t border-[#ededed14] px-2.5 md:px-5 flex items-center justify-between gap-2 md:gap-3 z-30 select-none">
       {/* Left: Track info */}
-      <div className="flex items-center gap-3 min-w-0 w-[30%] md:w-[28%]">
+      <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1 md:flex-none md:w-[28%]">
         {currentTrack ? (
           <>
             <button
               onClick={onOpenLyricsMv}
-              className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[#ededed14] group cursor-pointer"
+              className="relative w-10 h-10 md:w-12 md:h-12 rounded-lg md:rounded-xl overflow-hidden shrink-0 border border-[#ededed14] group cursor-pointer"
               title="Mở chế độ Toàn màn hình Lyrics / MV"
             >
               <img
                 src={currentTrack.cover}
                 alt={currentTrack.title}
-                className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-110`}
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
               />
               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                 <Maximize2 className="w-4 h-4 text-white" />
               </div>
             </button>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   onClick={onOpenLyricsMv}
-                  className="text-[13.5px] font-semibold text-[#ededed] truncate hover:text-[#e5884b] transition-colors cursor-pointer text-left"
+                  className="text-[12.5px] md:text-[13.5px] font-semibold text-[#ededed] truncate hover:text-[#e5884b] transition-colors cursor-pointer text-left"
                 >
                   {currentTrack.title}
                 </button>
               </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-[12px] text-[#a1a1a6] truncate">{currentTrack.artist}</span>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="text-[11px] md:text-[12px] text-[#a1a1a6] truncate">{currentTrack.artist}</span>
                 <span className="hidden sm:inline-flex">
                   <PlatformBadge platform={currentTrack.platform} />
                 </span>
@@ -138,13 +138,13 @@ export function PlayerBar({
             </button>
           </>
         ) : (
-          <div className="text-[12.5px] text-[#85858b]">Chọn một bài hát để phát</div>
+          <div className="text-[12px] text-[#85858b] truncate">Chọn bài hát để phát</div>
         )}
       </div>
 
       {/* Center: Playback controls & seek */}
-      <div className="flex flex-col items-center justify-center flex-1 max-w-xl">
-        <div className="flex items-center gap-3 md:gap-4">
+      <div className="flex flex-col items-center justify-center shrink-0 md:flex-1 md:max-w-xl">
+        <div className="flex items-center gap-1.5 md:gap-4">
           <button
             onClick={onToggleShuffle}
             className={`p-1.5 rounded-lg transition-colors cursor-pointer hidden sm:inline-flex ${
@@ -160,13 +160,13 @@ export function PlayerBar({
             className="p-1.5 rounded-lg text-[#a1a1a6] hover:text-[#ededed] transition-colors cursor-pointer"
             title="Bài trước"
           >
-            <SkipBack className="w-5 h-5 fill-current" />
+            <SkipBack className="w-4 h-4 md:w-5 md:h-5 fill-current" />
           </button>
 
           <button
             onClick={onTogglePlay}
             disabled={!currentTrack}
-            className="w-9 h-9 rounded-full bg-[#ededed] hover:bg-[#e5884b] text-[#0f0f10] hover:text-[#0f0f10] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40 shadow-md"
+            className="w-9 h-9 rounded-full bg-[#ededed] hover:bg-[#e5884b] text-[#0f0f10] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40 shadow-md"
             title={isPlaying ? "Tạm dừng (Space)" : "Phát (Space)"}
           >
             {isBuffering ? (
@@ -183,7 +183,7 @@ export function PlayerBar({
             className="p-1.5 rounded-lg text-[#a1a1a6] hover:text-[#ededed] transition-colors cursor-pointer"
             title="Bài tiếp theo"
           >
-            <SkipForward className="w-5 h-5 fill-current" />
+            <SkipForward className="w-4 h-4 md:w-5 md:h-5 fill-current" />
           </button>
 
           <button
@@ -197,8 +197,8 @@ export function PlayerBar({
           </button>
         </div>
 
-        {/* Seek bar */}
-        <div className="w-full flex items-center gap-2 mt-2">
+        {/* Seek bar (desktop & tablet; on mobile tap cover for fullscreen seek) */}
+        <div className="hidden md:flex w-full items-center gap-2 mt-2">
           <span className="text-[10.5px] font-mono text-[#85858b] w-10 text-right">
             {formatDuration(currentTime)}
           </span>
@@ -234,11 +234,11 @@ export function PlayerBar({
         </div>
       </div>
 
-      {/* Right: EQ, Lyrics, Queue, Volume */}
-      <div className="flex items-center justify-end gap-1.5 md:gap-2.5 w-[22%] md:w-[26%]">
+      {/* Right: EQ, Download, Lyrics, Queue, Volume */}
+      <div className="flex items-center justify-end gap-1 md:gap-2 shrink-0 md:w-[26%]">
         <button
           onClick={onOpenEq}
-          className={`px-2 py-1.5 rounded-lg text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+          className={`p-1.5 md:px-2 md:py-1.5 rounded-lg text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
             eqEnabled
               ? "bg-[#e5884b]/15 text-[#e5884b] border-[#e5884b]/35"
               : "bg-[#19191b] text-[#a1a1a6] border-[#ededed14] hover:text-[#ededed]"
@@ -252,7 +252,7 @@ export function PlayerBar({
         <button
           onClick={onOpenDownload}
           disabled={!currentTrack}
-          className="p-2 rounded-lg text-[#a1a1a6] hover:text-[#e5884b] hover:bg-[#232325] transition-colors cursor-pointer disabled:opacity-40"
+          className="p-1.5 md:p-2 rounded-lg text-[#a1a1a6] hover:text-[#e5884b] hover:bg-[#232325] transition-colors cursor-pointer disabled:opacity-40"
           title="Tải nhạc về máy (MP3 / WAV / OGG / LRC)"
         >
           <Download className="w-4 h-4" />
@@ -268,7 +268,7 @@ export function PlayerBar({
 
         <button
           onClick={onOpenQueue}
-          className="p-2 rounded-lg text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#232325] transition-colors cursor-pointer"
+          className="p-1.5 md:p-2 rounded-lg text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#232325] transition-colors cursor-pointer"
           title="Hàng đợi phát (Queue)"
         >
           <ListMusic className="w-4 h-4" />

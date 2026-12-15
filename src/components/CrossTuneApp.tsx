@@ -25,6 +25,7 @@ import {
   Upload,
   RefreshCw,
   Download,
+  Menu,
 } from "lucide-react";
 import catalogData from "@/data/catalog.json";
 import type {
@@ -212,6 +213,7 @@ export function CrossTuneApp() {
     open: false,
     tab: "about",
   });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Lyrics & Local Cache
   const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
@@ -1032,7 +1034,7 @@ export function CrossTuneApp() {
 
   return (
     <div
-      className="h-screen w-screen flex flex-col overflow-hidden text-[#ededed] relative"
+      className="h-[100dvh] w-screen flex flex-col overflow-hidden text-[#ededed] relative"
       style={
         bgPreset === "custom" && customBgUrl
           ? {
@@ -1089,8 +1091,15 @@ export function CrossTuneApp() {
         {/* Workspace */}
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* TopBar */}
-          <header className="h-16 shrink-0 px-4 md:px-6 border-b border-[#ededed14] flex items-center justify-between gap-3 bg-[#141415]/60 backdrop-blur-md">
-            <div className="flex items-center gap-2.5 md:hidden">
+          <header className="h-14 md:h-16 shrink-0 px-3 md:px-6 border-b border-[#ededed14] flex items-center justify-between gap-2 md:gap-3 bg-[#141415]/60 backdrop-blur-md">
+            <div className="flex items-center gap-1.5 md:hidden">
+              <button
+                onClick={() => setMobileMenuOpen(true)}
+                className="p-2 rounded-lg bg-[#19191b] border border-[#ededed14] text-[#ededed] cursor-pointer"
+                title="Mở menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
               <CrossTuneLogo className="w-7 h-7" />
             </div>
 
@@ -1408,72 +1417,94 @@ export function CrossTuneApp() {
                             active ? "border-[#e5884b]/60" : "border-[#ededed14]"
                           }`}
                         >
-                          <button
-                            onClick={() => playTrack(t)}
-                            className="relative aspect-square rounded-xl overflow-hidden mb-2.5 w-full cursor-pointer"
-                          >
-                            <img
-                              src={t.cover}
-                              alt={t.title}
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            />
-                            <div className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-[#e5884b] text-[#0f0f10] flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all">
+                          <div className="relative aspect-square rounded-xl overflow-hidden mb-2.5 w-full">
+                            <button
+                              onClick={() => playTrack(t)}
+                              className="w-full h-full block cursor-pointer"
+                            >
+                              <img
+                                src={t.cover}
+                                alt={t.title}
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                            </button>
+                            {/* Play button top-right */}
+                            <button
+                              onClick={() => playTrack(t)}
+                              className="absolute top-2 right-2 w-8 h-8 rounded-full bg-[#e5884b] text-[#0f0f10] flex items-center justify-center shadow-lg cursor-pointer transition-transform hover:scale-105"
+                              title={active && isPlaying ? "Tạm dừng" : "Phát ngay"}
+                            >
                               {active && isPlaying ? (
-                                <Pause className="w-4 h-4 fill-current" />
+                                <Pause className="w-3.5 h-3.5 fill-current" />
                               ) : (
-                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                               )}
+                            </button>
+                            {/* Quick Action Buttons inside cover bottom overlay */}
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1.5 pt-5 flex items-center justify-between gap-0.5">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleLike(t);
+                                }}
+                                className={`p-1.5 rounded-lg bg-black/40 hover:bg-black/70 backdrop-blur-sm cursor-pointer ${
+                                  liked ? "text-[#e5884b]" : "text-white/85 hover:text-white"
+                                }`}
+                                title={liked ? "Bỏ thích" : "Ưa thích"}
+                              >
+                                <Heart className={`w-3.5 h-3.5 ${liked ? "fill-current" : ""}`} />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  addTrackToFirstOrNewPlaylist(t);
+                                }}
+                                className="p-1.5 rounded-lg bg-black/40 hover:bg-black/70 backdrop-blur-sm text-white/85 hover:text-white cursor-pointer"
+                                title="Thêm vào Playlist"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  addToQueue(t);
+                                }}
+                                className="p-1.5 rounded-lg bg-black/40 hover:bg-black/70 backdrop-blur-sm text-white/85 hover:text-white cursor-pointer"
+                                title="Thêm vào hàng đợi"
+                              >
+                                <ListPlus className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDownloadTrack(t);
+                                }}
+                                className="p-1.5 rounded-lg bg-black/40 hover:bg-black/70 backdrop-blur-sm text-white/85 hover:text-[#e5884b] cursor-pointer"
+                                title="Tải về máy"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setInspectedTrack(t);
+                                }}
+                                className="p-1.5 rounded-lg bg-black/40 hover:bg-black/70 backdrop-blur-sm text-white/85 hover:text-white cursor-pointer"
+                                title="Thông tin bài hát"
+                              >
+                                <Info className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                          </button>
+                          </div>
                           <button
                             onClick={() => playTrack(t)}
                             className="text-left cursor-pointer"
                           >
-                            <div className="text-[13.5px] font-bold text-[#ededed] truncate">
+                            <div className="text-[13px] md:text-[13.5px] font-bold text-[#ededed] truncate">
                               {t.title}
                             </div>
-                            <div className="text-[12px] text-[#a1a1a6] truncate mt-0.5">{t.artist}</div>
+                            <div className="text-[11.5px] md:text-[12px] text-[#a1a1a6] truncate mt-0.5">{t.artist}</div>
                           </button>
-                          {/* Quick Action Buttons without playing */}
-                          <div className="mt-2.5 pt-2 border-t border-[#ededed14] flex items-center justify-between gap-1">
-                            <button
-                              onClick={() => toggleLike(t)}
-                              className={`p-1.5 rounded-lg hover:bg-[#2a2a2d] cursor-pointer ${
-                                liked ? "text-[#e5884b]" : "text-[#85858b] hover:text-[#ededed]"
-                              }`}
-                              title={liked ? "Bỏ thích" : "Ưa thích"}
-                            >
-                              <Heart className={`w-3.5 h-3.5 ${liked ? "fill-current" : ""}`} />
-                            </button>
-                            <button
-                              onClick={() => addTrackToFirstOrNewPlaylist(t)}
-                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
-                              title="Thêm vào Playlist"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => addToQueue(t)}
-                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
-                              title="Thêm vào hàng đợi"
-                            >
-                              <ListPlus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setDownloadTrack(t)}
-                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#e5884b] cursor-pointer"
-                              title="Tải về máy"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setInspectedTrack(t)}
-                              className="p-1.5 rounded-lg hover:bg-[#2a2a2d] text-[#85858b] hover:text-[#ededed] cursor-pointer"
-                              title="Thông tin bài hát"
-                            >
-                              <Info className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
                         </div>
                       );
                     })}
@@ -1911,6 +1942,55 @@ export function CrossTuneApp() {
           );
         })}
       </nav>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 h-full">
+            <Sidebar
+              isMobileDrawer
+              onCloseDrawer={() => setMobileMenuOpen(false)}
+              activeTab={activeTab}
+              onSelectTab={(tab) => {
+                setActiveTab(tab);
+                setSelectedUserPlaylistId(null);
+                setActiveCollection(null);
+                setMobileMenuOpen(false);
+              }}
+              platformFilter={platformFilter}
+              onSelectPlatform={(p) => {
+                setPlatformFilter(p);
+                setMobileMenuOpen(false);
+              }}
+              userPlaylists={userPlaylists}
+              selectedPlaylistId={selectedUserPlaylistId}
+              onSelectUserPlaylist={(id) => {
+                setSelectedUserPlaylistId(id);
+                setActiveCollection(null);
+                setMobileMenuOpen(false);
+              }}
+              onCreatePlaylist={() => {
+                setMobileMenuOpen(false);
+                createPlaylist();
+              }}
+              onOpenImport={() => {
+                setMobileMenuOpen(false);
+                setImportOpen(true);
+              }}
+              onOpenNsnInfo={(tab = "about") => {
+                setMobileMenuOpen(false);
+                setNsnModal({ open: true, tab });
+              }}
+              likedCount={likedTracks.length}
+              lang={lang}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Modals & Drawers */}
       <EqModal

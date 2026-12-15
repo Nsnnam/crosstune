@@ -37,7 +37,7 @@ export const NSN_APP_META: AppMeta = {
   name: "CrossTune — Trình Phát Nhạc Đa Nền Tảng",
   shortName: "CrossTune",
   appCode: "NSN_CROSSTUNE",
-  version: "1.0.0",
+  version: "1.1.0",
   date: "2026-12-15",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   authorShort: "NSN",
@@ -59,6 +59,18 @@ export const NSN_APP_META: AppMeta = {
     qrPath: "/docs/coffee-qr.jpg",
   },
   changelog: [
+    {
+      version: "1.1.0",
+      date: "2026-12-15",
+      changes: [
+        "Sửa triệt để lỗi giao diện màn hình nhỏ (Mobile): sử dụng 100dvh chống lọt đáy thanh phát nhạc & menu dưới, bổ sung Mobile Drawer Menu và tối ưu PlayerBar trên điện thoại",
+        "Đưa thanh 5 nút chức năng nhanh (Ưa thích, Thêm vào Playlist, Hàng đợi, Tải về, Thông tin) vào ngay bên trong ảnh bìa bài hát, tối ưu diện tích và luôn hiển thị rõ ràng",
+        "Khắc phục lỗi ghi đè localStorage khi tải lại trang; tự động lưu giữ Lyrics cache, Playlist, Thư viện, Bài hát ưa thích, Hàng đợi và bài đang phát",
+        "Tích hợp tải nhạc về máy đa định dạng (MP3, WAV Lossless 16-bit, OGG, LRC, TXT, JPG) & tìm kiếm bản Audius / sao chép lệnh yt-dlp",
+        "Tự động cập nhật Top Thịnh hành từ YouTube Music (filter=music_songs) & Audius theo khu vực, hỗ trợ tìm kiếm YouTube trực tiếp và phát chạy nền qua Media Session API",
+        "Thêm giao diện Giáng Sinh (dây thông đèn nhấp nháy, tuyết rơi, thanh seekbar ông già Noel cưỡi tuần lộc) & cho phép tùy chỉnh/xóa hình nền",
+      ],
+    },
     {
       version: "1.0.0",
       date: "2026-12-15",

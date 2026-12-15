@@ -2,6 +2,16 @@
 
 Tất cả các thay đổi đáng chú ý của dự án được ghi nhận theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.0.0/) và [Semantic Versioning](https://semver.org/). Múi giờ chuẩn: `Asia/Ho_Chi_Minh` (GMT+7).
 
+## [1.1.0] - 2026-12-15
+
+### Added & Improved
+- **Tối ưu giao diện Mobile (`100dvh`):** Khắc phục triệt để lỗi lọt đáy mất thanh phát nhạc và menu điều hướng trên điện thoại; thêm nút mở **Mobile Drawer Menu** ở góc trái TopBar và thu gọn `PlayerBar` phù hợp màn hình nhỏ.
+- **Nút chức năng nhanh ngay trong ảnh bài hát:** Đưa 5 nút (Ưa thích, Thêm vào Playlist, Hàng đợi, Tải về, Thông tin) vào lớp phủ gradient dưới ảnh bìa, tối ưu diện tích và bấm ngay không cần phát nhạc.
+- **Lưu trữ bền vững (`localStorage`):** Sửa lỗi ghi đè dữ liệu khi F5; tự động lưu cache lời bài hát (`nsn-crosstune-lyrics-cache`), bài đang phát, hàng đợi, playlist cá nhân và bài hát ưa thích.
+- **Tải nhạc đa định dạng:** Hỗ trợ tải MP3, chuyển đổi WAV 16-bit PCM trực tiếp trên trình duyệt, OGG, lời `.LRC`/`.TXT` và ảnh bìa `.JPG`.
+- **YouTube Music Trending & Chạy nền:** Tự động cập nhật bảng xếp hạng từ YouTube Music (`filter=music_songs`) & Audius, tìm kiếm YouTube trực tiếp, hỗ trợ YouTube Playlist, và phát nhạc chạy nền qua `Media Session API`.
+- **Giao diện Giáng Sinh:** Dây đèn thông Noel, hiệu ứng tuyết rơi, thanh seekbar ông già Noel cưỡi tuần lộc và tùy chỉnh/xóa ảnh nền.
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

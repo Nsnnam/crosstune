@@ -13,6 +13,7 @@ import {
   Coffee,
   Radio,
   ListMusic,
+  X,
 } from "lucide-react";
 import { CrossTuneLogo } from "./icons";
 import type { NavTab, Platform, UserPlaylist } from "@/types/music";
@@ -30,6 +31,8 @@ interface SidebarProps {
   onOpenNsnInfo: (tab?: "about" | "coffee" | "changelog") => void;
   likedCount: number;
   lang: "vi" | "en";
+  isMobileDrawer?: boolean;
+  onCloseDrawer?: () => void;
 }
 
 export function Sidebar({
@@ -45,6 +48,8 @@ export function Sidebar({
   onOpenNsnInfo,
   likedCount,
   lang,
+  isMobileDrawer = false,
+  onCloseDrawer,
 }: SidebarProps) {
   const navItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "home", label: lang === "vi" ? "Trang chủ" : "Home", icon: <Home className="w-4 h-4" /> },
@@ -68,11 +73,20 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col bg-[#0f0f10] border-r border-[#ededed14] select-none h-full overflow-hidden">
+    <aside
+      className={
+        isMobileDrawer
+          ? "flex w-72 max-w-[85vw] flex-col bg-[#0f0f10] border-r border-[#ededed14] select-none h-full overflow-hidden shadow-2xl"
+          : "hidden md:flex w-60 shrink-0 flex-col bg-[#0f0f10] border-r border-[#ededed14] select-none h-full overflow-hidden"
+      }
+    >
       {/* Brand */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-[#ededed14]">
         <button
-          onClick={() => onSelectTab("home")}
+          onClick={() => {
+            onSelectTab("home");
+            onCloseDrawer?.();
+          }}
           className="flex items-center gap-2.5 group text-left cursor-pointer"
         >
           <CrossTuneLogo className="w-8 h-8 transition-transform duration-200 group-hover:scale-105" />
@@ -86,6 +100,14 @@ export function Sidebar({
             <div className="text-[11px] text-[#85858b]">YouTube · Audius · Stream</div>
           </div>
         </button>
+        {isMobileDrawer && onCloseDrawer && (
+          <button
+            onClick={onCloseDrawer}
+            className="p-1.5 rounded-lg text-[#85858b] hover:text-[#ededed] hover:bg-[#232325] cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
       </div>
 
       {/* Scrollable menu */}
