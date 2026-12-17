@@ -1,4 +1,4 @@
-import type { LyricLine, Platform, Playlist, Track } from "@/types/music";
+import type { Album, LyricLine, Platform, Playlist, TopMix, Track } from "@/types/music";
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -287,6 +287,146 @@ export async function fetchAudiusTrending(genre?: string, limit = 12): Promise<T
   } catch {
     return [];
   }
+}
+
+export async function fetchCountryTopAlbums(country = "vn", limit = 10): Promise<Album[]> {
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/${country.toLowerCase()}/rss/topalbums/limit=${limit}/json`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      feed?: {
+        entry?: Array<{
+          id?: { attributes?: { "im:id"?: string } };
+          "im:name"?: { label?: string };
+          "im:artist"?: { label?: string };
+          "im:image"?: Array<{ label?: string }>;
+          "im:itemCount"?: { label?: string };
+          "im:releaseDate"?: { label?: string };
+        }>;
+      };
+    };
+    return (data.feed?.entry || []).map((e, idx) => {
+      const id = e.id?.attributes?.["im:id"] || `alb_${country}_${idx}`;
+      const imgs = e["im:image"] || [];
+      const coverRaw = imgs[imgs.length - 1]?.label || "";
+      const cover = coverRaw
+        ? coverRaw.replace(/\/\d+x\d+bb\./, "/600x600bb.")
+        : "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80";
+      const releaseDate = e["im:releaseDate"]?.label || "";
+      return {
+        id,
+        title: e["im:name"]?.label || "Top Album",
+        artist: e["im:artist"]?.label || "Various Artists",
+        cover,
+        trackCount: Number(e["im:itemCount"]?.label || 8),
+        releaseYear: releaseDate ? releaseDate.slice(0, 4) : "2026",
+        platform: "youtube" as Platform,
+        tracks: [],
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAlbumTracks(albumId: string): Promise<Track[]> {
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/lookup?id=${encodeURIComponent(albumId)}&entity=song`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: Array<{
+        wrapperType?: string;
+        trackId?: number;
+        trackName?: string;
+        artistName?: string;
+        collectionName?: string;
+        artworkUrl100?: string;
+        trackTimeMillis?: number;
+      }>;
+    };
+    return (data.results || [])
+      .filter((r) => r.wrapperType === "track" && r.trackName)
+      .map((r) => {
+        const dur = Math.round((r.trackTimeMillis || 210000) / 1000);
+        return {
+          id: `alb_${albumId}_${r.trackId}`,
+          rawId: String(r.trackId || Date.now()),
+          title: r.trackName || "Track",
+          artist: r.artistName || "Artist",
+          platform: "direct" as Platform,
+          album: r.collectionName || "Album",
+          duration: dur,
+          time: formatDuration(dur),
+          cover: r.artworkUrl100
+            ? r.artworkUrl100.replace("100x100bb", "600x600bb")
+            : "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80",
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+const MIX_ACCENTS = ["#c84bff", "#e5884b", "#1DB954", "#38bdf8", "#f43f5e", "#f59e0b", "#a855f7", "#10b981"];
+
+export function buildDynamicTopMixes(
+  countryTracks: Track[],
+  popTracks: Track[],
+  hiphopTracks: Track[],
+  edmTracks: Track[],
+  region: string
+): TopMix[] {
+  const mixes: TopMix[] = [];
+  const seenArtists = new Set<string>();
+
+  // Top 4 artist mixes from current country chart
+  for (const t of countryTracks) {
+    const mainArtist = t.artist.split(/[,&]|feat\.|ft\./i)[0].trim();
+    if (!mainArtist || seenArtists.has(mainArtist.toLowerCase())) continue;
+    seenArtists.add(mainArtist.toLowerCase());
+    const artistTracks = countryTracks.filter((x) =>
+      x.artist.toLowerCase().includes(mainArtist.toLowerCase())
+    );
+    const fill = [...artistTracks, ...countryTracks.filter((x) => x.id !== t.id)].slice(0, 8);
+    mixes.push({
+      id: `mix_artist_${region}_${mixes.length}`,
+      title: `${mainArtist} Mix`,
+      accent: MIX_ACCENTS[mixes.length % MIX_ACCENTS.length],
+      bg: "#232325",
+      cover: t.cover,
+      artistsText: `${mainArtist} & bảng xếp hạng ${region}`,
+      tracks: fill,
+    });
+    if (mixes.length >= 4) break;
+  }
+
+  // Genre mixes
+  const genreDefs: { title: string; list: Track[]; sub: string }[] = [
+    { title: `Pop Thịnh Hành · ${region}`, list: popTracks, sub: `Top Pop tại ${region}` },
+    { title: `Rap / Hip-Hop · ${region}`, list: hiphopTracks, sub: `Top Hip-Hop tại ${region}` },
+    { title: `EDM / Dance · ${region}`, list: edmTracks, sub: `Top Dance tại ${region}` },
+    { title: `Khám phá Mới · ${region}`, list: countryTracks.slice(8, 20), sub: `Cập nhật liên tục` },
+  ];
+
+  for (const g of genreDefs) {
+    if (g.list.length > 0) {
+      mixes.push({
+        id: `mix_genre_${region}_${mixes.length}`,
+        title: g.title,
+        accent: MIX_ACCENTS[mixes.length % MIX_ACCENTS.length],
+        bg: "#232325",
+        cover: g.list[0].cover,
+        artistsText: g.list.slice(0, 3).map((x) => x.artist).join(", "),
+        tracks: g.list.slice(0, 12),
+      });
+    }
+  }
+
+  return mixes.slice(0, 8);
 }
 
 export async function fetchCountryChartTracks(

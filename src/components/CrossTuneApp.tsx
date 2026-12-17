@@ -46,10 +46,13 @@ import {
   EQ_FREQUENCIES,
   EQ_PRESETS,
   detectAiEqPreset,
+  buildDynamicTopMixes,
   enrichImportedTrack,
+  fetchAlbumTracks,
   fetchAudiusTrending,
   fetchAudiusTrendingPlaylists,
   fetchCountryChartTracks,
+  fetchCountryTopAlbums,
   fetchLyricsForTrack,
   fetchYouTubeOEmbed,
   fetchYouTubeTrending,
@@ -185,6 +188,9 @@ export function CrossTuneApp() {
   const [autoRadio, setAutoRadio] = useState(true);
   const [backgroundPlayback, setBackgroundPlayback] = useState(true);
   const [liveTrending, setLiveTrending] = useState<Track[]>(trendingTracks);
+  const [liveTopMixes, setLiveTopMixes] = useState<TopMix[]>(topMixes);
+  const [liveAlbums, setLiveAlbums] = useState<Album[]>(albums);
+  const [liveUnifiedTracks, setLiveUnifiedTracks] = useState<Track[]>(unifiedTracks);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingSource, setTrendingSource] = useState<"youtube" | "audius" | "mixed">("youtube");
   const [trendingRegion, setTrendingRegion] = useState<"VN" | "US" | "KR" | "JP" | "GB">("VN");
@@ -802,27 +808,47 @@ export function CrossTuneApp() {
     return () => clearInterval(id);
   }, [currentTrack, isPlaying]);
 
-  // Load live trending from public sources on startup & when source/region changes
+  // Load live trending, Top Mixes, Top Albums & Discover tracks from public charts on startup & region change
   const refreshTrending = useCallback(
     async (source = trendingSource, region = trendingRegion) => {
       setTrendingLoading(true);
+      const cc = region.toLowerCase();
       try {
-        let fetched: Track[] = [];
-        if (source === "youtube") {
-          fetched = await fetchYouTubeTrending(region, 8);
-        } else if (source === "audius") {
-          fetched = await fetchAudiusTrending("all", 8);
-        } else {
-          const [yt, au] = await Promise.all([
-            fetchYouTubeTrending(region, 4),
-            fetchAudiusTrending("all", 4),
+        const [trendingFetched, chartAll, chartPop, chartHip, chartEdm, topAlbs, audiusTracks] =
+          await Promise.all([
+            source === "youtube"
+              ? fetchYouTubeTrending(region, 8)
+              : source === "audius"
+              ? fetchAudiusTrending("all", 8)
+              : Promise.all([
+                  fetchYouTubeTrending(region, 4),
+                  fetchAudiusTrending("all", 4),
+                ]).then(([yt, au]) => [...yt, ...au]),
+            fetchCountryChartTracks(cc, undefined, 25),
+            fetchCountryChartTracks(cc, "14", 12),
+            fetchCountryChartTracks(cc, "18", 12),
+            fetchCountryChartTracks(cc, "17", 12),
+            fetchCountryTopAlbums(cc, 10),
+            fetchAudiusTrending("all", 10),
           ]);
-          fetched = [...yt, ...au];
-        }
-        if (fetched.length > 0) {
-          setLiveTrending(fetched);
+
+        if (trendingFetched.length > 0) {
+          setLiveTrending(trendingFetched);
+        } else if (chartAll.length > 0) {
+          setLiveTrending(chartAll.slice(0, 8));
         } else {
           setLiveTrending(trendingTracks);
+        }
+
+        if (topAlbs.length > 0) {
+          setLiveAlbums(topAlbs);
+        }
+
+        if (chartAll.length > 0) {
+          const mixes = buildDynamicTopMixes(chartAll, chartPop, chartHip, chartEdm, region);
+          if (mixes.length > 0) setLiveTopMixes(mixes);
+          const mergedDiscover = [...chartAll.slice(0, 18), ...audiusTracks.slice(0, 6)];
+          setLiveUnifiedTracks(mergedDiscover);
         }
       } catch {
         setLiveTrending(trendingTracks);
@@ -837,6 +863,10 @@ export function CrossTuneApp() {
     queueMicrotask(() => {
       refreshTrending(trendingSource, trendingRegion);
     });
+    const timer = setInterval(() => {
+      refreshTrending(trendingSource, trendingRegion);
+    }, 10 * 60 * 1000);
+    return () => clearInterval(timer);
   }, [refreshTrending, trendingRegion, trendingSource]);
 
   // Background playback resilience + Media Session API
@@ -1035,13 +1065,13 @@ export function CrossTuneApp() {
     showToast(`Đã tạo "${name}" và thêm "${track.title}"`);
   };
 
-  // Filtered tracks
+  // Filtered tracks (updates live with public charts)
   const filteredTracks = useMemo(() => {
-    return unifiedTracks.filter((t) => {
+    return liveUnifiedTracks.filter((t) => {
       if (platformFilter !== "all" && t.platform !== platformFilter) return false;
       return true;
     });
-  }, [platformFilter]);
+  }, [liveUnifiedTracks, platformFilter]);
 
   const activeUserPlaylist = useMemo(
     () => userPlaylists.find((p) => p.id === selectedUserPlaylistId) || null,
@@ -1672,9 +1702,16 @@ export function CrossTuneApp() {
 
                 {/* Top Mixes */}
                 <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-[#ededed]">Dành cho bạn · Top Mixes</h2>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-[#ededed]">Dành cho bạn · Top Mixes</h2>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#e5884b]/15 text-[#e5884b] border border-[#e5884b]/25 font-semibold">
+                        Theo BXH {trendingRegion}
+                      </span>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                    {topMixes.slice(0, 8).map((mix) => (
+                    {liveTopMixes.slice(0, 8).map((mix) => (
                       <button
                         key={mix.id}
                         onClick={() =>
@@ -1711,19 +1748,31 @@ export function CrossTuneApp() {
 
                 {/* Albums */}
                 <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-[#ededed]">Album nổi bật</h2>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-[#ededed]">Album nổi bật</h2>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#e5884b]/15 text-[#e5884b] border border-[#e5884b]/25 font-semibold">
+                        Top Albums · {trendingRegion}
+                      </span>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                    {albums.map((alb) => (
+                    {liveAlbums.map((alb) => (
                       <button
                         key={alb.id}
-                        onClick={() =>
+                        onClick={async () => {
+                          let tracks = alb.tracks;
+                          if (!tracks || tracks.length === 0) {
+                            showToast(`Đang tải danh sách bài hát trong "${alb.title}"...`);
+                            tracks = await fetchAlbumTracks(alb.id);
+                          }
                           setActiveCollection({
                             title: alb.title,
                             subtitle: `${alb.artist} · ${alb.releaseYear}`,
                             cover: alb.cover,
-                            tracks: alb.tracks,
-                          })
-                        }
+                            tracks: tracks.length > 0 ? tracks : liveUnifiedTracks.slice(0, 8),
+                          });
+                        }}
                         className="group p-3 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left transition-all cursor-pointer"
                       >
                         <div className="aspect-square rounded-xl overflow-hidden mb-2.5">
@@ -1745,7 +1794,12 @@ export function CrossTuneApp() {
                 {/* Unified Tracks */}
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-[#ededed]">Khám phá thêm</h2>
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-lg font-bold text-[#ededed]">Khám phá thêm</h2>
+                      <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#e5884b]/15 text-[#e5884b] border border-[#e5884b]/25 font-semibold">
+                        Tự động cập nhật · {trendingRegion}
+                      </span>
+                    </div>
                     <span className="text-[12px] text-[#85858b]">
                       {filteredTracks.length} bài hát
                     </span>
