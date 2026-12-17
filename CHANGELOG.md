@@ -2,6 +2,13 @@
 
 Tất cả các thay đổi đáng chú ý của dự án được ghi nhận theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.0.0/) và [Semantic Versioning](https://semver.org/). Múi giờ chuẩn: `Asia/Ho_Chi_Minh` (GMT+7).
 
+## [1.2.0] - 2026-12-17
+
+### Added & Improved
+- **Khám phá & Playlist thịnh hành theo quốc gia:** Tự động cập nhật Top 25 Thịnh hành, Top Pop, Top Rap/Hip-Hop, Top Dance/EDM theo quốc gia (`VN`, `US`, `KR`, `JP`, `GB`) cùng các Audius Trending Playlists.
+- **Tự động phiên bài hát sang YouTube:** Tự động tìm và gắn `youtubeId` thật khi phát bài hát từ bảng xếp hạng, kèm nút **Phiên tất cả sang YouTube** cho cả Playlist.
+- **Chọn Playlist & Phát tất cả:** Hộp thoại chọn Playlist khi bấm dấu `+`, nút Phát tất cả trên thẻ Playlist/Thư viện/Đã thích và đồng bộ hàng đợi theo danh sách đang nghe.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added & Improved

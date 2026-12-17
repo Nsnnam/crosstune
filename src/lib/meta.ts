@@ -37,8 +37,8 @@ export const NSN_APP_META: AppMeta = {
   name: "CrossTune — Trình Phát Nhạc Đa Nền Tảng",
   shortName: "CrossTune",
   appCode: "NSN_CROSSTUNE",
-  version: "1.1.0",
-  date: "2026-12-15",
+  version: "1.2.0",
+  date: "2026-12-17",
   author: "Nguyễn Sơn Nam (Nsnnam)",
   authorShort: "NSN",
   role: "Tác giả · Hệ thống ứng dụng NSN App Standard",
@@ -59,6 +59,16 @@ export const NSN_APP_META: AppMeta = {
     qrPath: "/docs/coffee-qr.jpg",
   },
   changelog: [
+    {
+      version: "1.2.0",
+      date: "2026-12-17",
+      changes: [
+        "Tự động cập nhật các Playlist & Bảng xếp hạng thịnh hành theo quốc gia (VN, US, KR, JP, GB) và theo thể loại (Pop, Hip-Hop, EDM) cùng Audius Trending Playlists vào mục Khám phá & Playlist",
+        "Tự động phiên bài hát từ bảng xếp hạng sang link YouTube thật (resolveTrackToYouTube) khi phát hoặc bấm 'Phiên tất cả sang YouTube' trên toàn bộ Playlist",
+        "Thêm hộp thoại chọn Playlist (PlaylistPickerModal) khi bấm dấu + & nút Phát tất cả trên thẻ Playlist/Thư viện/Đã thích",
+        "Đồng bộ hàng đợi (queue) theo danh sách đang nghe để bấm Next luôn chuyển đúng bài tiếp theo",
+      ],
+    },
     {
       version: "1.1.0",
       date: "2026-12-15",

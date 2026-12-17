@@ -1,4 +1,4 @@
-import type { LyricLine, Platform, Track } from "@/types/music";
+import type { LyricLine, Platform, Playlist, Track } from "@/types/music";
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -287,6 +287,130 @@ export async function fetchAudiusTrending(genre?: string, limit = 12): Promise<T
   } catch {
     return [];
   }
+}
+
+export async function fetchCountryChartTracks(
+  country = "vn",
+  genreId?: string,
+  limit = 25
+): Promise<Track[]> {
+  try {
+    const genreSeg = genreId ? `/genre=${genreId}` : "";
+    const url = `https://itunes.apple.com/${country.toLowerCase()}/rss/topsongs/limit=${limit}${genreSeg}/json`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      feed?: {
+        entry?: Array<{
+          id?: { attributes?: { "im:id"?: string } };
+          "im:name"?: { label?: string };
+          "im:artist"?: { label?: string };
+          "im:collection"?: { "im:name"?: { label?: string } };
+          "im:image"?: Array<{ label?: string }>;
+          category?: { attributes?: { label?: string } };
+        }>;
+      };
+    };
+    const entries = data.feed?.entry || [];
+    return entries.map((e, idx) => {
+      const rawId = e.id?.attributes?.["im:id"] || `${country}_${idx}`;
+      const images = e["im:image"] || [];
+      const coverRaw = images[images.length - 1]?.label || "";
+      const cover = coverRaw
+        ? coverRaw.replace(/\/\d+x\d+bb\./, "/600x600bb.")
+        : "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80";
+      return {
+        id: `chart_${country}_${rawId}`,
+        rawId,
+        title: e["im:name"]?.label || "Unknown Track",
+        artist: e["im:artist"]?.label || "Unknown Artist",
+        platform: "direct" as Platform,
+        album: e["im:collection"]?.["im:name"]?.label || `Top Charts · ${country.toUpperCase()}`,
+        duration: 210,
+        time: "03:30",
+        cover,
+        category: e.category?.attributes?.label || "Chart",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAudiusTrendingPlaylists(limit = 6): Promise<Playlist[]> {
+  try {
+    const res = await fetch(
+      `https://api.audius.co/v1/playlists/trending?app_name=crosstune&limit=${limit}`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      data?: Array<{
+        id: string;
+        playlist_name: string;
+        description?: string;
+        artwork?: { "480x480"?: string; "150x150"?: string };
+        user?: { name?: string };
+        tracks?: AudiusTrack[];
+      }>;
+    };
+    return (data.data || [])
+      .filter((p) => p.playlist_name && (p.tracks?.length || 0) > 0)
+      .map((p) => {
+        const tracks: Track[] = (p.tracks || []).map((item) => {
+          const durationSec = Math.round(item.duration || 210);
+          return {
+            id: `au_${item.id}`,
+            rawId: item.id,
+            title: item.title,
+            artist: item.user?.name || "Audius Artist",
+            platform: "audius" as Platform,
+            album: p.playlist_name,
+            duration: durationSec,
+            time: formatDuration(durationSec),
+            cover:
+              item.artwork?.["480x480"] ||
+              item.artwork?.["150x150"] ||
+              "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80",
+            category: item.genre || "Playlist",
+            streamUrl: `https://api.audius.co/v1/tracks/${item.id}/stream?app_name=crosstune`,
+            permalinkUrl: item.permalink ? `https://audius.co${item.permalink}` : undefined,
+          };
+        });
+        return {
+          id: `au_pl_${p.id}`,
+          title: p.playlist_name,
+          subtitle: `Audius · ${p.user?.name || "Trending"}`,
+          cover:
+            p.artwork?.["480x480"] ||
+            p.artwork?.["150x150"] ||
+            tracks[0]?.cover ||
+            "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80",
+          trackCount: tracks.length,
+          platform: "audius" as Platform,
+          category: "trending",
+          tracks,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveTrackToYouTube(track: Track): Promise<Track> {
+  if (track.youtubeId) return track;
+  const q = `${track.title} ${track.artist}`.replace(/\(.*?\)|\[.*?\]/g, "").trim();
+  const matches = await searchYouTubeTracks(q, 1);
+  if (matches.length > 0 && matches[0].youtubeId) {
+    return {
+      ...track,
+      platform: "youtube",
+      youtubeId: matches[0].youtubeId,
+      permalinkUrl: matches[0].permalinkUrl,
+      duration: matches[0].duration || track.duration,
+      time: matches[0].time || track.time,
+    };
+  }
+  return track;
 }
 
 export async function searchAudiusTracks(query: string, limit = 15): Promise<Track[]> {

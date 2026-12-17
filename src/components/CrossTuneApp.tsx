@@ -48,11 +48,14 @@ import {
   detectAiEqPreset,
   enrichImportedTrack,
   fetchAudiusTrending,
+  fetchAudiusTrendingPlaylists,
+  fetchCountryChartTracks,
   fetchLyricsForTrack,
   fetchYouTubeOEmbed,
   fetchYouTubeTrending,
   parseImportedUrl,
   resolveTrackPreviewUrl,
+  resolveTrackToYouTube,
   searchAudiusTracks,
   searchYouTubeTracks,
 } from "@/lib/audio-engine";
@@ -185,6 +188,10 @@ export function CrossTuneApp() {
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [trendingSource, setTrendingSource] = useState<"youtube" | "audius" | "mixed">("youtube");
   const [trendingRegion, setTrendingRegion] = useState<"VN" | "US" | "KR" | "JP" | "GB">("VN");
+  const [exploreCountry, setExploreCountry] = useState<"vn" | "us" | "kr" | "jp" | "gb">("vn");
+  const [explorePlaylists, setExplorePlaylists] = useState<Playlist[]>(playlists);
+  const [exploreLoading, setExploreLoading] = useState(false);
+  const [convertingPlaylist, setConvertingPlaylist] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Library & Preferences
@@ -546,17 +553,17 @@ export function CrossTuneApp() {
           setQueue(contextList.filter((t) => t.id !== track.id));
         }
       }
-      setCurrentTrack(track);
+      let targetTrack = track;
+      setCurrentTrack(targetTrack);
       setCurrentTime(0);
-      setDuration(track.duration || 210);
+      setDuration(targetTrack.duration || 210);
       setIsBuffering(true);
-      setHistory((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 30));
 
       // Pause existing engines
       if (audioRef.current) {
         audioRef.current.pause();
       }
-      if (ytPlayerRef.current && !track.youtubeId && !track.youtubePlaylistId) {
+      if (ytPlayerRef.current && !targetTrack.youtubeId && !targetTrack.youtubePlaylistId) {
         try {
           ytPlayerRef.current.pauseVideo();
         } catch {
@@ -564,12 +571,26 @@ export function CrossTuneApp() {
         }
       }
 
-      if (track.youtubeId || track.youtubePlaylistId) {
-        ensureYouTubePlayer(track);
+      // Auto-resolve chart / non-YouTube tracks to full-length YouTube link
+      if (!targetTrack.youtubeId && !targetTrack.youtubePlaylistId && !targetTrack.streamUrl) {
+        showToast(`Đang phiên "${targetTrack.title}" sang YouTube...`);
+        const ytResolved = await resolveTrackToYouTube(targetTrack);
+        if (ytResolved.youtubeId) {
+          targetTrack = ytResolved;
+          setCurrentTrack(targetTrack);
+        }
+      }
+
+      setHistory((prev) =>
+        [targetTrack, ...prev.filter((t) => t.id !== targetTrack.id)].slice(0, 30)
+      );
+
+      if (targetTrack.youtubeId || targetTrack.youtubePlaylistId) {
+        ensureYouTubePlayer(targetTrack);
         return;
       }
 
-      const streamUrl = await resolveTrackPreviewUrl(track);
+      const streamUrl = await resolveTrackPreviewUrl(targetTrack);
       if (streamUrl && audioRef.current) {
         setupAudioEq();
         if (audioCtxRef.current?.state === "suspended") {
@@ -594,6 +615,86 @@ export function CrossTuneApp() {
     },
     [ensureYouTubePlayer, isMuted, setupAudioEq, showToast, volume]
   );
+
+  // Auto-update Explore Playlists by country & trending sources
+  const refreshExplorePlaylists = useCallback(async (country = exploreCountry) => {
+    setExploreLoading(true);
+    try {
+      const upper = country.toUpperCase();
+      const [topAll, topPop, topHiphop, topEdm, audiusPls] = await Promise.all([
+        fetchCountryChartTracks(country, undefined, 25),
+        fetchCountryChartTracks(country, "14", 20),
+        fetchCountryChartTracks(country, "18", 20),
+        fetchCountryChartTracks(country, "17", 20),
+        fetchAudiusTrendingPlaylists(6),
+      ]);
+
+      const chartPlaylists: Playlist[] = [];
+      if (topAll.length > 0) {
+        chartPlaylists.push({
+          id: `chart_${country}_all`,
+          title: `Top 25 Thịnh Hành · ${upper}`,
+          subtitle: `Bảng xếp hạng ${upper} · Tự động cập nhật`,
+          cover: topAll[0].cover,
+          trackCount: topAll.length,
+          platform: "youtube",
+          category: "all",
+          tracks: topAll,
+        });
+      }
+      if (topPop.length > 0) {
+        chartPlaylists.push({
+          id: `chart_${country}_pop`,
+          title: `Top Pop Hits · ${upper}`,
+          subtitle: `Nhạc Pop phổ biến tại ${upper}`,
+          cover: topPop[0].cover,
+          trackCount: topPop.length,
+          platform: "youtube",
+          category: "pop",
+          tracks: topPop,
+        });
+      }
+      if (topHiphop.length > 0) {
+        chartPlaylists.push({
+          id: `chart_${country}_hiphop`,
+          title: `Top Rap / Hip-Hop · ${upper}`,
+          subtitle: `Bảng xếp hạng Hip-Hop ${upper}`,
+          cover: topHiphop[0].cover,
+          trackCount: topHiphop.length,
+          platform: "youtube",
+          category: "hiphop",
+          tracks: topHiphop,
+        });
+      }
+      if (topEdm.length > 0) {
+        chartPlaylists.push({
+          id: `chart_${country}_edm`,
+          title: `Top Dance / EDM · ${upper}`,
+          subtitle: `Nhạc điện tử thịnh hành ${upper}`,
+          cover: topEdm[0].cover,
+          trackCount: topEdm.length,
+          platform: "youtube",
+          category: "edm",
+          tracks: topEdm,
+        });
+      }
+
+      const combined = [...chartPlaylists, ...audiusPls];
+      if (combined.length > 0) {
+        setExplorePlaylists(combined);
+      }
+    } catch {
+      // keep existing
+    } finally {
+      setExploreLoading(false);
+    }
+  }, [exploreCountry]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      refreshExplorePlaylists(exploreCountry);
+    });
+  }, [exploreCountry, refreshExplorePlaylists]);
 
   const handleNext = useCallback(() => {
     if (repeat === "one" && currentTrack) {
@@ -1208,18 +1309,42 @@ export function CrossTuneApp() {
                     <h1 className="text-2xl sm:text-3xl font-extrabold text-[#ededed]">
                       {activeCollection.title}
                     </h1>
-                    <button
-                      onClick={() => {
-                        if (activeCollection.tracks.length > 0) {
-                          setQueue(activeCollection.tracks.slice(1));
-                          playTrack(activeCollection.tracks[0]);
-                        }
-                      }}
-                      className="mt-2 px-5 py-2 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      Phát tất cả ({activeCollection.tracks.length})
-                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => {
+                          if (activeCollection.tracks.length > 0) {
+                            setQueue(activeCollection.tracks.slice(1));
+                            playTrack(activeCollection.tracks[0], activeCollection.tracks);
+                          }
+                        }}
+                        className="px-5 py-2 rounded-full bg-[#e5884b] hover:bg-[#f3a668] text-[#0f0f10] text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        Phát tất cả ({activeCollection.tracks.length})
+                      </button>
+                      {activeCollection.tracks.some((t) => !t.youtubeId) && (
+                        <button
+                          disabled={convertingPlaylist}
+                          onClick={async () => {
+                            setConvertingPlaylist(true);
+                            showToast("Đang phiên danh sách sang link YouTube...");
+                            const resolved = await Promise.all(
+                              activeCollection.tracks.map((t) => resolveTrackToYouTube(t))
+                            );
+                            setActiveCollection((prev) =>
+                              prev ? { ...prev, tracks: resolved } : prev
+                            );
+                            setConvertingPlaylist(false);
+                            const count = resolved.filter((t) => !!t.youtubeId).length;
+                            showToast(`Đã phiên ${count}/${resolved.length} bài sang link YouTube!`);
+                          }}
+                          className="px-4 py-2 rounded-full bg-[#232325] hover:bg-[#2a2a2d] border border-[#ededed14] text-[#ededed] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-[#e5884b] ${convertingPlaylist ? "animate-spin" : ""}`} />
+                          {convertingPlaylist ? "Đang phiên sang YT..." : "Phiên tất cả sang YouTube"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -1634,9 +1759,41 @@ export function CrossTuneApp() {
               </>
             ) : activeTab === "explore" ? (
               <div className="space-y-6">
-                <h1 className="text-2xl font-extrabold text-[#ededed]">Khám phá & Playlist</h1>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-2xl font-extrabold text-[#ededed]">Khám phá & Playlist</h1>
+                    <p className="text-[12px] text-[#85858b] mt-0.5">
+                      Tự động cập nhật bảng xếp hạng theo quốc gia & tự động phiên sang link YouTube khi phát
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={exploreCountry}
+                      onChange={(e) =>
+                        setExploreCountry(e.target.value as "vn" | "us" | "kr" | "jp" | "gb")
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-[#19191b] border border-[#ededed14] text-[12.5px] text-[#ededed] outline-none cursor-pointer"
+                    >
+                      <option value="vn">Việt Nam (VN)</option>
+                      <option value="us">Hoa Kỳ (US)</option>
+                      <option value="kr">Hàn Quốc (KR)</option>
+                      <option value="jp">Nhật Bản (JP)</option>
+                      <option value="gb">Anh (GB)</option>
+                    </select>
+                    <button
+                      onClick={() => refreshExplorePlaylists(exploreCountry)}
+                      disabled={exploreLoading}
+                      className="p-2 rounded-xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-[#a1a1a6] hover:text-[#ededed] cursor-pointer disabled:opacity-50"
+                      title="Làm mới Playlist thịnh hành"
+                    >
+                      <RefreshCw
+                        className={`w-4 h-4 ${exploreLoading ? "animate-spin text-[#e5884b]" : ""}`}
+                      />
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {playlists.map((pl) => (
+                  {explorePlaylists.map((pl) => (
                     <button
                       key={pl.id}
                       onClick={() =>
@@ -1644,17 +1801,20 @@ export function CrossTuneApp() {
                           title: pl.title,
                           subtitle: `${pl.subtitle} · ${pl.trackCount} bài hát`,
                           cover: pl.cover,
-                          tracks: unifiedTracks.slice(0, 12),
+                          tracks: pl.tracks && pl.tracks.length > 0 ? pl.tracks : unifiedTracks.slice(0, 12),
                         })
                       }
                       className="group p-3.5 rounded-2xl bg-[#19191b] hover:bg-[#232325] border border-[#ededed14] text-left transition-all cursor-pointer"
                     >
-                      <div className="aspect-square rounded-xl overflow-hidden mb-3">
+                      <div className="relative aspect-square rounded-xl overflow-hidden mb-3">
                         <img
                           src={pl.cover}
                           alt={pl.title}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                         />
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/75 text-[10px] font-bold text-[#ededed]">
+                          {pl.trackCount} bài
+                        </span>
                       </div>
                       <div className="text-[14px] font-bold text-[#ededed] truncate">{pl.title}</div>
                       <div className="text-[12px] text-[#85858b] truncate">{pl.subtitle}</div>
